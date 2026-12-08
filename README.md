@@ -120,15 +120,30 @@ Don't play while it runs; it refuses to run in multi-client mode.
 
 ## Tracker starter kit
 
-Set `[tracker] github_user` (and optionally `fork`), then see [tracker/README.md](tracker/README.md):
+The tracker keeps you up to date on LocalExile's GitHub without reading every notification. It has three parts:
+
+- **Shortlist** (`shortlist.py`): finds work to pick up. It lists the open issues of the main repo that nobody is
+  assigned to and that no open PR mentions yet, and writes them to `tracker/shortlist.md`.
+- **Watcher** (`run-watch.mjs`): tells you what happened on your own issues and PRs since its last run, meaning the
+  ones you opened, are assigned to, were mentioned in, commented on or reviewed. That covers new comments, reviews,
+  code comments, label and assignee changes, closes and merges, and CI results. The first run only records the
+  current state and prints nothing.
+- **Upstream sync** (`sync.ps1`): keeps `main` current (your fork on GitHub, if set, and the `main` ref of your local
+  checkout) and prints an `ALERT` when a new upstream commit touches a file your local work branches change or mentions
+  their issue number. That tells you which branch to rebase or re-test. It never touches your working tree or the
+  branch you have checked out.
+
+Run them by hand, or on a schedule (every 10 minutes for the watcher, 30 for the sync) so the output goes to a log,
+a notification or your agent's session. All three only read and report: nothing is posted, claimed or pushed for you.
+
+Set `[tracker] github_user` (and optionally `fork`), then see [tracker/README.md](tracker/README.md) for settings,
+scheduling and requirements:
 
 ```
 python tracker/shortlist.py                              # open, unassigned, PR-less issues -> tracker/shortlist.md
 node tracker/run-watch.mjs                               # what changed on your issues/PRs since the last run
 powershell -ExecutionPolicy Bypass -File tracker/sync.ps1   # fork + local main sync, ALERTs for your branches
 ```
-
-The scripts only read and report; nothing is posted for you.
 
 ## Multi-client mode (optional)
 
