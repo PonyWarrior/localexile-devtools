@@ -1,0 +1,83 @@
+// Issue/PR watcher: reports changes on every issue/PR in a GitHub org that involves you (authored, assigned,
+// mentioned, commented, reviewed): new comments, reviews, code comments, labels, assignees, state, CI checks, merges.
+// Runs as an OpenCode Code Mode automation body (see tracker/README.md), or from a shell with `node tracker/run-watch.mjs`.
+// input.args: { user: "<your GitHub login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile",
+//               syncAutomation: "<name of the automation running tracker/sync.ps1>" (optional), seed: <old state> (optional) }
+// Unauthenticated GitHub API (60 core requests/hour per IP): only changed items cost extra calls.
+const args = (input && input.args) || {};
+const ME = args.user, ORG = args.org || "LocalExile", MAIN = args.mainRepo || "LocalExile/LocalExile", API = "https://api.github.com";
+if (!ME) throw new Error("args.user (your GitHub login) is required");
+// args.seed carries the old state over when the automation is recreated to change its code.
+const st = (input && input.state) || args.seed || { items: {} };
+const runs = st.runs || 0;  // runs before this one: 0 = first sight, which reports nothing old
+st.runs = runs + 1;
+const get = async (p) => {
+  const r = await fetch(API + p, { headers: { Accept: "application/vnd.github+json", "User-Agent": "localexile-devtools-tracker" } });
+  if (!r.ok) throw new Error(`${r.status} ${p}: ${(await r.text()).slice(0, 200)}`);
+  return r.json();
+};
+const short = (s) => (s || "").replace(/\s+/g, " ").slice(0, 300);
+
+const search = await get(`/search/issues?q=${encodeURIComponent(`org:${ORG} involves:${ME}`)}&per_page=100`);
+const events = [];
+for (const it of search.items) {
+  const REPO = it.repository_url.split("/repos/")[1], n = it.number, isPr = !!it.pull_request;
+  // Main-repo items are keyed by bare number; other repos by "owner/repo#n".
+  const key = REPO === MAIN ? String(n) : `${REPO}#${n}`, ref = REPO === MAIN ? `#${n}` : `${REPO}#${n}`, prev = st.items[key];
+  const cur = { updated: it.updated_at, state: it.state, labels: it.labels.map(l => l.name).sort().join(","),
+    assignees: it.assignees.map(a => a.login).sort().join(","), checks: prev ? prev.checks : "", merged: prev ? prev.merged : !!(it.pull_request && it.pull_request.merged_at) };
+  const lines = [];
+  if (prev && prev.updated !== cur.updated) {
+    if (prev.state !== cur.state) lines.push(`state ${prev.state} -> ${cur.state}`);
+    if (prev.labels !== cur.labels) lines.push(`labels: ${cur.labels || "(none)"}`);
+    if (prev.assignees !== cur.assignees) lines.push(`assignees: ${cur.assignees || "(none)"}`);
+    const comments = await get(`/repos/${REPO}/issues/${n}/comments?since=${prev.updated}&per_page=30`);
+    for (const c of comments) if (c.user.login !== ME && c.updated_at > prev.updated) lines.push(`comment by ${c.user.login}: ${short(c.body)}`);
+    if (isPr) {
+      const reviews = await get(`/repos/${REPO}/pulls/${n}/reviews?per_page=100`);
+      for (const r of reviews) if (r.user.login !== ME && r.submitted_at > prev.updated) lines.push(`review ${r.state} by ${r.user.login}: ${short(r.body)}`);
+      const rc = await get(`/repos/${REPO}/pulls/${n}/comments?since=${prev.updated}&per_page=50`);
+      for (const c of rc) if (c.user.login !== ME && c.updated_at > prev.updated) lines.push(`code comment by ${c.user.login} on ${c.path}:${c.line || c.original_line}: ${short(c.body)}`);
+    }
+    if (!lines.length) lines.push("updated (no new comments from others; check timeline)");
+  }
+  // CI status does not bump updated_at, so poll checks for open PRs: every other run (3 calls per PR against
+  // the 60/h unauthenticated limit), and at once when the PR changed or is new.
+  if (isPr && it.state === "open" && (!prev || prev.updated !== cur.updated || runs % 2 === 0)) {
+    const pr = await get(`/repos/${REPO}/pulls/${n}`);
+    cur.merged = pr.merged;
+    const cr = await get(`/repos/${REPO}/commits/${pr.head.sha}/check-runs?per_page=100`);
+    const pending = cr.check_runs.filter(r => r.status !== "completed").length;
+    // A push triggers duplicate runs of a check; the cancelled ones are noise when another run of that check exists.
+    const runsOf = name => cr.check_runs.filter(r => r.name === name);
+    const failed = cr.check_runs.filter(r => r.status === "completed" && !["success", "skipped", "neutral"].includes(r.conclusion)
+      && !(r.conclusion === "cancelled" && runsOf(r.name).some(o => o.conclusion !== "cancelled"))).map(r => r.name);
+    // A fork PR's pull_request workflows wait for a maintainer's approval (run conclusion action_required) and create no check runs until then.
+    const wr = await get(`/repos/${REPO}/actions/runs?head_sha=${pr.head.sha}&per_page=50`);
+    const waiting = wr.workflow_runs.filter(r => r.conclusion === "action_required").map(r => r.name);
+    cur.checks = `${pr.head.sha.slice(0, 7)} ${pending ? `${pending} pending` : failed.length ? `FAILED: ${failed.join(", ")}` : "all passed"}${waiting.length ? `, awaiting maintainer approval: ${waiting.join(", ")}` : ""} ${pr.mergeable_state}`;
+    if (prev && prev.checks !== cur.checks) lines.push(`checks: ${cur.checks}`);
+  } else if (isPr && prev && !prev.merged && it.pull_request.merged_at) { cur.merged = true; lines.push("MERGED"); }
+  st.items[key] = cur;
+  if (lines.length && prev) events.push(`${ref} ${isPr ? "PR" : "issue"} "${it.title}" (${it.html_url}):\n  - ${lines.join("\n  - ")}`);
+  else if (!prev && runs > 0) {
+    // Bots (e.g. PR hygiene) comment right after a PR opens, before first sight: report existing comments too.
+    const existing = it.comments ? (await get(`/repos/${REPO}/issues/${n}/comments?per_page=30`)).filter(c => c.user.login !== ME).map(c => `comment by ${c.user.login}: ${short(c.body)}`) : [];
+    events.push(`${ref} ${isPr ? "PR" : "issue"} "${it.title}" (${it.html_url}): now tracked (${it.state})${existing.map(l => `\n  - ${l}`).join("")}`);
+  }
+}
+// Optional: forward upstream-sync alerts from the automation running tracker/sync.ps1; it re-emits them for an hour, dedup here.
+if (args.syncAutomation && typeof tools !== "undefined" && tools && tools.automation) {
+  const sync = (await tools.automation.list()).automations.find(a => a.name === args.syncAutomation);
+  if (!sync || sync.status !== "active") events.push(`Upstream sync automation "${args.syncAutomation}" is missing or not active.`);
+  else if (sync.lastRunAt && sync.lastRunAt !== st.syncRun) {
+    st.syncRun = sync.lastRunAt;
+    if (sync.lastOutcome === "failed") events.push(`Upstream sync run failed: ${short(sync.lastOutput)}`);
+    const seen = new Set(st.syncSeen || []);
+    const fresh = (sync.lastOutput || "").split("\n").map(l => l.trim()).filter(l => l.startsWith("ALERT") && !seen.has(l));
+    if (fresh.length) events.push(`Upstream commits affecting work in progress:\n  - ${fresh.join("\n  - ")}`);
+    st.syncSeen = [...seen, ...fresh].slice(-200);
+  }
+}
+if (!events.length) return { state: st };
+return { state: st, send: { prompt: `[issue tracker] Changes on tracked ${ORG} items:\n${events.join("\n")}\n\nReview each (gh issue view / gh pr view --comments), respond or act per the project's CONTRIBUTING.md, and update the related work.` } };

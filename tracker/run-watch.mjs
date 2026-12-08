@@ -1,0 +1,20 @@
+// Run tracker/watch.js once from a shell (Node 18+), without OpenCode:
+//   node tracker/run-watch.mjs            (settings from [tracker] in devtools.toml, via devtools_config.py)
+// Keeps its state in tracker/watch-state.json and prints the changes since the last run (nothing on the first run).
+// Schedule it with Task Scheduler or cron, e.g. every 10 minutes.
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const cfg = JSON.parse(execFileSync(process.env.PYTHON || "python", [join(here, "..", "devtools_config.py"), "--json"], { encoding: "utf8" }));
+const t = cfg.tracker;
+const stateFile = join(here, "watch-state.json");
+const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : null;
+const body = readFileSync(join(here, "watch.js"), "utf8");
+const AsyncFunction = (async () => {}).constructor;
+const watch = new AsyncFunction("input", "tools", body);
+const out = await watch({ state, args: { user: t.github_user, org: t.org, mainRepo: t.main_repo } }, undefined);
+writeFileSync(stateFile, JSON.stringify(out.state, null, 1));
+if (out.send) console.log(out.send.prompt);

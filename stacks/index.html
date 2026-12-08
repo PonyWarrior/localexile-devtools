@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LocalExile stacks</title>
+<style>
+  :root { color-scheme: dark; --bg:#14161a; --card:#1d2026; --line:#2c3038; --dim:#8a919c; --ok:#4cc38a; --off:#5a606b; --warn:#e0a84a; --bad:#e5636a; }
+  html, body { height:100%; }
+  body { margin:0; padding:8px 12px; box-sizing:border-box; background:var(--bg); color:#e4e6ea; font:12px/1.3 system-ui, sans-serif;
+         display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+  h1 { font-size:14px; margin:0; display:flex; gap:12px; align-items:baseline; }
+  h1 small { color:var(--dim); font-weight:normal; }
+  .totals { display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:4px 10px; }
+  .tile b { display:inline; font-size:15px; margin-left:6px; font-variant-numeric:tabular-nums; }
+  .tile span { color:var(--dim); }
+  .tile .sub { display:block; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar { height:3px; background:var(--line); border-radius:2px; margin-top:3px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--ok); }
+  .bar i.warn { background:var(--warn); } .bar i.bad { background:var(--bad); }
+  /* every stack on one screen: the grid takes what is left of the window and splits it into equal tiles */
+  .grid { flex:1; min-height:0; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); grid-auto-rows:minmax(0, 1fr); gap:8px; }
+  .stack { background:var(--card); border:1px solid var(--line); border-radius:6px; overflow:hidden; display:flex; flex-direction:column; min-height:0; }
+  .stack.empty { border-style:dashed; background:transparent; color:var(--off); align-items:center; justify-content:center; }
+  header { display:flex; gap:8px; align-items:center; padding:3px 8px; border-bottom:1px solid var(--line); flex:none; }
+  header .name { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  header .ports { margin-left:auto; display:flex; gap:3px; }
+  .port { width:8px; height:8px; border-radius:2px; background:var(--off); }
+  .port.up { background:var(--ok); }
+  .dim { color:var(--dim); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--off); flex:none; }
+  .dot.up { background:var(--ok); }
+  .body { flex:1; min-height:0; display:flex; gap:6px; padding:4px; }
+  .left { flex:1; min-width:0; display:flex; }
+  .screen { flex:1; min-height:0; background:#000; display:flex; align-items:center; justify-content:center; color:var(--off); position:relative; border-radius:3px; overflow:hidden; }
+  .screen img { width:100%; height:100%; object-fit:contain; display:block; }
+  .screen .fps { position:absolute; left:6px; top:4px; background:#000a; padding:0 5px; border-radius:3px; font-size:12px; font-weight:600; }
+  .screen .more { position:absolute; right:6px; top:4px; background:#000a; padding:0 5px; border-radius:3px; }
+  .right { width:31%; flex:none; display:flex; flex-direction:column; gap:3px; min-height:0; }
+  .sparks { flex:1; min-height:0; display:flex; flex-direction:column; gap:2px; }
+  .spark { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .spark span { display:flex; justify-content:space-between; color:var(--dim); font-size:11px; line-height:13px; }
+  .spark b { color:#e4e6ea; font-weight:600; font-variant-numeric:tabular-nums; }
+  .spark canvas { flex:1; min-height:0; width:100%; display:block; background:#17191e; border-radius:3px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:11px; flex:none; }
+  th, td { text-align:right; padding:0 4px; white-space:nowrap; line-height:14px; }
+  th { color:var(--dim); font-weight:normal; }
+  th:first-child, td:first-child { text-align:left; }
+  tr.total td { border-top:1px solid var(--line); font-weight:600; }
+  .idle { color:var(--dim); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; }
+  .idle span { margin-right:10px; }
+  #err { color:var(--bad); }
+</style>
+</head>
+<body>
+<h1>LocalExile stacks <small id="at">loading</small> <small id="runs"></small> <small id="err"></small></h1>
+<div class="totals" id="totals"></div>
+<div class="grid" id="grid"></div>
+<div class="idle" id="idle"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const gb = mb => (mb / 1024).toFixed(1) + ' GB';
+const mb = v => v >= 1024 ? gb(v) : v + ' MB';
+const dur = s => s >= 3600 ? Math.floor(s / 3600) + 'h' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') : s >= 60 ? Math.floor(s / 60) + 'm' : s + 's';
+const sum = (ps, k) => ps.reduce((t, p) => t + (p[k] || 0), 0);
+const TILE_ASPECT = 2.2;  // width:height a tile's content (picture + charts + table) reads best at
+// columns x rows for n tiles in the grid's box: the split whose tiles fit the largest TILE_ASPECT rectangle
+function layout(n, w, h) {
+  let best = [1, Math.max(1, n)], area = 0;
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols), tw = w / cols, th = h / rows;
+    const a = Math.min(tw, th * TILE_ASPECT) ** 2;
+    if (a > area) { area = a; best = [cols, rows]; }
+  }
+  return best;
+}
+// hist columns from monitor.py: [cpu, wsMb, gpuPct, gpuMb, fps]
+const SPARKS = [['FPS', 4, v => v == null ? '–' : v.toFixed(0), '#8fb3ff'], ['CPU %', 0, v => v.toFixed(0), '#4cc38a'],
+  ['RAM', 1, mb, '#e0a84a'], ['GPU %', 2, v => v.toFixed(0), '#c38aff'], ['VRAM', 3, mb, '#ff8f8f']];
+
+function bar(pct) {
+  const cls = pct >= 90 ? 'bad' : pct >= 75 ? 'warn' : '';
+  return `<div class="bar"><i class="${cls}" style="width:${Math.min(100, pct)}%"></i></div>`;
+}
+function tile(label, value, sub, pct) {
+  return `<div class="tile"><span>${esc(label)}</span><b>${esc(value)}</b><span class="sub">${esc(sub)}</span>${pct == null ? '' : bar(pct)}</div>`;
+}
+// stack history = per-sample sum of its processes (aligned on the newest sample)
+function stackHist(ps) {
+  const n = Math.max(0, ...ps.map(p => p.hist.length));
+  return Array.from({ length: n }, (_, i) => [0, 1, 2, 3, 4].map(k => {
+    const vals = ps.map(p => p.hist[p.hist.length - n + i]).filter(r => r).map(r => r[k]);
+    return k === 4 ? (vals.find(v => v != null) ?? null) : vals.reduce((a, b) => a + (b || 0), 0);
+  }));
+}
+function draw(canvas, series, color) {
+  const w = canvas.width = Math.max(40, canvas.clientWidth * 2), h = canvas.height = Math.max(20, canvas.clientHeight * 2), ctx = canvas.getContext('2d');
+  const vals = series.filter(v => v != null);
+  if (!vals.length) return;
+  const max = Math.max(...vals) * 1.1 || 1;
+  ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.beginPath();
+  series.forEach((v, i) => {
+    if (v == null) return;
+    const x = w - (series.length - 1 - i) * (w / 149), y = h - 2 - (v / max) * (h - 4);
+    i && series[i - 1] != null ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+}
+function stackCard(c) {
+  const clients = c.processes.filter(p => p.kind === 'client'), servers = c.processes.filter(p => p.kind === 'server');
+  const cl = clients[0];
+  const ports = Object.entries(c.ports).map(([k, v]) => `<span class="port ${v.up && !c.portsShared ? 'up' : ''}" title="${k} ${v.port}"></span>`).join('');
+  const screen = cl
+    ? `<img data-pid="${cl.pid}" alt=""><span class="fps">${cl.fps == null ? '– fps' : cl.fps.toFixed(0) + ' fps'}${cl.low1 ? ` <span class="dim">1% ${cl.low1.toFixed(0)}</span>` : ''}</span>`
+      + (clients.length > 1 ? `<span class="more">+${clients.length - 1} client(s)</span>` : '')
+    : 'no client';
+  const sparks = SPARKS.map(([label, k, fmt], i) => {
+    const last = stackHist(c.processes).at(-1);
+    return `<div class="spark"><span>${label}<b>${last ? fmt(last[k]) : '–'}</b></span><canvas data-k="${i}"></canvas></div>`;
+  }).join('');
+  const tip = p => `${p.name} pid ${p.pid} ? commit ${mb(p.commitMb)}` + (p.kind === 'client' ? ` ? VRAM ${mb(p.gpuMb)} ? GPU ${p.gpuPct.toFixed(0)} %` : '') + ` ? up ${dur(p.upS)}`;
+  const row = (label, p) => `<tr title="${esc(tip(p))}"><td>${esc(label)}</td><td>${p.cpu.toFixed(1)}%</td><td>${mb(p.wsMb)}</td></tr>`;
+  const rows = clients.map(p => row(clients.length > 1 ? 'client ' + p.pid : 'client', p)).join('')
+    + servers.sort((a, b) => a.name.localeCompare(b.name)).map(p => row(p.name.replace('GameServer.', ''), p)).join('')
+    + `<tr class="total"><td>stack</td><td>${sum(c.processes, 'cpu').toFixed(1)}%</td><td>${mb(sum(c.processes, 'wsMb'))}</td></tr>`;
+  return `<div class="stack" data-name="${esc(c.path)}"><header><span class="dot ${c.up ? 'up' : ''}"></span><span class="name" title="${esc(c.path)}">${esc(c.name)}</span>
+    <span class="dim">${c.portBase ? 'ports ' + c.portBase + '+' : 'default ports'}</span><span class="ports">${ports}</span></header>
+    <div class="body"><div class="left"><div class="screen">${screen}</div></div><div class="right"><div class="sparks">${sparks}</div>
+    <table><tr><th></th><th>CPU</th><th>RAM</th></tr>${rows}</table>${overlayLine(c.overlay)}</div></div></div>`;
+}
+// optional overlay mod numbers (robot clients only); telemetry for diagnosis, packets may be stale
+function overlayLine(o) {
+  if (!o) return '';
+  const n = (v, d = 1) => v == null ? '&ndash;' : Number(v).toFixed(d);
+  return `<div class="dim" title="overlay mod telemetry (not proof); packets/s refresh only while its Packets page is open, so they may be stale">`
+    + `drift ${n(o.driftCells)} (max ${n(o.maxDriftCells)}) &middot; tick ${n(o.tickMs, 0)} ms &middot; ${n(o.packetsPerSec, 0)} pkt/s (maybe stale)</div>`;
+}
+function render(s) {
+  $('at').textContent = 'updated ' + s.at;
+  $('runs').textContent = s.runs.length ? 'robot runs: ' + s.runs.map(r => `${r.name} (${dur(r.ageS)})`).join(', ') : '';
+  const m = s.machine, all = s.checkouts.flatMap(c => c.processes).concat(s.other);
+  const clients = all.filter(p => p.kind === 'client'), servers = all.filter(p => p.kind === 'server');
+  const active = s.checkouts.filter(c => c.processes.length);
+  if (s.other.length) active.push({ name: 'not in a checkout', path: '', ports: {}, processes: s.other, portBase: 0, up: false });
+  const fps = clients.filter(p => p.fps != null);
+  let t = tile('Stacks up', s.checkouts.filter(c => c.up).length, `${active.length} with processes · ${s.checkouts.length} checkouts`)
+    + tile('Clients', clients.length, fps.length ? `avg ${(sum(fps, 'fps') / fps.length).toFixed(0)} fps · min ${Math.min(...fps.map(p => p.fps)).toFixed(0)}` : 'no frames')
+    + tile('Servers', servers.length, `${mb(sum(servers, 'wsMb'))} RAM · ${sum(servers, 'cpu').toFixed(0)} % CPU`)
+    + tile('CPU', m.cpu.toFixed(0) + ' %', `${m.cores} logical cores`, m.cpu)
+    + tile('RAM', gb(m.ramUsedMb), `of ${gb(m.ramTotalMb)} · page file ${mb(m.commitMb)}`, 100 * m.ramUsedMb / m.ramTotalMb)
+    + tile('Commit', gb(m.commitUsedMb), `of ${gb(m.commitLimitMb)} limit (RAM + page file)`, 100 * m.commitUsedMb / m.commitLimitMb);
+  t += m.gpu ? tile('GPU ' + m.gpu.util + ' %', gb(m.gpu.usedMb) + ' VRAM', `of ${gb(m.gpu.totalMb)}` + (m.gpuSampleAgeS > 15 ? ` · per-process ${m.gpuSampleAgeS}s old` : ''), 100 * m.gpu.usedMb / m.gpu.totalMb) : tile('GPU', '–', 'nvidia-smi missing');
+  $('totals').innerHTML = t;
+  const grid = $('grid'), [cols, rows] = layout(active.length, grid.clientWidth, grid.clientHeight);
+  grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+  grid.innerHTML = active.length ? active.map(stackCard).join('') : '<div class="stack empty">no stack running</div>';
+  // fill in canvases and screenshots after the markup exists
+  document.querySelectorAll('.stack[data-name]').forEach((el, i) => {
+    const h = stackHist(active[i].processes);
+    el.querySelectorAll('canvas').forEach(cv => { const [, k, , color] = SPARKS[+cv.dataset.k]; draw(cv, h.map(r => r[k]), color); });
+    const img = el.querySelector('img[data-pid]');
+    if (img) loadShot(img);
+  });
+  const idle = s.checkouts.filter(c => !c.processes.length);
+  $('idle').innerHTML = idle.length ? 'Idle checkouts: ' + idle.map(c => `<span title="${esc(c.path)}">${esc(c.name)}${c.portBase ? ' (' + c.portBase + '+)' : ''}</span>`).join('') : '';
+}
+// last picture per pid, shown at once on re-render so the screens don't flash while the new one loads
+const shots = {};
+async function loadShot(img) {
+  const pid = img.dataset.pid;
+  if (shots[pid]) img.src = shots[pid];
+  const r = await fetch(`/shot/${pid}.jpg`, { cache: 'no-store' });
+  if (!r.ok) return;
+  const url = URL.createObjectURL(await r.blob());
+  if (shots[pid]) URL.revokeObjectURL(shots[pid]);
+  shots[pid] = url;
+  document.querySelectorAll(`img[data-pid="${pid}"]`).forEach(i => i.src = url);
+}
+async function tick() {
+  try {
+    const s = await (await fetch('/api/state', { cache: 'no-store' })).json();
+    if (s.at) render(s);
+    $('err').textContent = '';
+  } catch (e) { $('err').textContent = 'monitor not reachable'; }
+  setTimeout(tick, 2000);
+}
+tick();
+</script>
+</body>
+</html>

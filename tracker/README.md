@@ -1,0 +1,44 @@
+# Issue/PR tracker starter kit
+
+Three small scripts to keep up with your LocalExile issues and pull requests. Set `[tracker]` (and `[core] checkout`
+for the sync) in `devtools.toml` first:
+
+```toml
+[tracker]
+github_user = "your-github-login"
+org = "LocalExile"
+main_repo = "LocalExile/LocalExile"
+fork = "your-github-login/LocalExile"   # optional, for sync.ps1
+```
+
+| Script | What it does | Needs |
+|---|---|---|
+| `shortlist.py` | Writes `tracker/shortlist.md`: open issues of `main_repo` with no assignee and no open PR mentioning them. | Python, `gh` logged in |
+| `watch.js` + `run-watch.mjs` | Reports what changed on every issue/PR in `org` that involves you (authored, assigned, mentioned, commented, reviewed): new comments, reviews, code comments, labels, assignees, state, CI checks, merges. Prints nothing on the first run. | Node 18+ (no packages); unauthenticated GitHub API |
+| `sync.ps1` | Fast-forwards your fork's `main` on GitHub (if `fork` is set) and the local `main` ref of your core checkout, then prints `ALERT` lines for new upstream commits that touch files of a local work branch or mention its issue number. Never touches your working tree or checked-out branch. | Windows PowerShell, git, `gh` for the fork |
+
+State lives next to the scripts (`watch-state.json`, `sync-state.json`, `shortlist.md`) and is git-ignored.
+
+## Run by hand
+
+```
+python tracker/shortlist.py
+node tracker/run-watch.mjs
+powershell -ExecutionPolicy Bypass -File tracker/sync.ps1
+```
+
+`sync.ps1` assumes the core checkout's `origin` remote is the main repo and links branches to issues by name
+(`<type>/<issue>-<slug>`, e.g. `fix/123-crash`).
+
+## Schedule it
+
+- **Task Scheduler / cron:** run `node tracker/run-watch.mjs` every 10 minutes and `sync.ps1` every 30 minutes; send
+  the output wherever you like (a log file, a notification). Keep the watcher at 10 minutes or slower: the
+  unauthenticated GitHub API allows 60 requests per hour, and only changed items cost extra calls.
+- **OpenCode automations:** create a Code Mode automation whose body is the contents of `watch.js`, with
+  `args: { user: "<login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile" }`. When it returns `send`, the
+  prompt goes to your agent session, which can read the items and draft replies. To also forward `sync.ps1` alerts,
+  run `sync.ps1` in a second automation and pass its name as `args.syncAutomation`. To change the code later without
+  losing state, pass the old state as `args.seed`.
+
+The watcher only reports; it never posts. Anything public (claims, comments, PRs) stays your decision.

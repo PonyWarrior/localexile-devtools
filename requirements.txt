@@ -1,0 +1,5 @@
+numpy
+Pillow
+psutil
+frida
+# scipy   # optional: only for scenarios that use scipy.ndimage

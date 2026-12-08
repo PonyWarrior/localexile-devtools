@@ -1,0 +1,69 @@
+# Copy to devtools.toml (git-ignored) and fill in. Relative paths are relative to this file.
+# Use forward slashes or single quotes for Windows paths: 'D:\LocalExile' or "D:/LocalExile".
+
+[core]
+# Your LocalExile checkout (the folder with scripts/dev/live.ps1 and the Client junction or folder).
+checkout = "../LocalExile"
+# More checkouts for the stack monitor. Every `git worktree` of `checkout` is found on its own.
+extra_checkouts = []
+
+[game]
+# A local account on your server (made with `GameServer.Auth register`, see the core repo's Agents/GettingStarted.md)
+# and one of its characters. The robot logs in with these.
+account = ""
+# Leave empty and set the password in the environment variable named by password_env instead (recommended).
+password = ""
+password_env = "LOCALEXILE_PASSWORD"
+character = ""
+
+[robot]
+# Checkout the robot starts its stack in (default: core.checkout). Scenarios may name their own (CHECKOUT = ...).
+checkout = ""
+# Frame cap of the robot client, in and out of focus (0 = uncapped). Env ROBOT_FPS overrides it.
+fps = 30
+# Refuse to start a stack when this many stacks of other checkouts already run (core.checkout's never counts; 0 = no cap).
+max_agent_stacks = 6
+runs_dir = "robot/runs"
+# How the robot sees and drives the client (env ROBOT_BACKEND overrides it):
+#   window: PrintWindow screenshots and posted window messages (works with any client).
+#   lece:   the control plane of LocalExile-ClientExtender 1.5+ (https://github.com/LocalExile/LocalExile-ClientExtender):
+#           screenshots, input and waits over 127.0.0.1 HTTP with a per-run token. Fails if LECE 1.5+ does not answer.
+#   auto:   lece when the client answers as LECE 1.5+, else window (after up to 15 s waiting for an answer).
+backend = "auto"
+# LECE control port = the stack's port base (live.ps1 -Agent, data/stack.json) + this offset, 5..99 (the block is 100 wide; base..base+4 are the stack's own ports).
+lece_port_offset = 50
+# LECE screenshots include the LECE overlay layer, as a player sees it (false = game only). An open overlay is
+# always hidden first; forced off while the optional overlay mod is loaded (see robot/README.md).
+lece_overlay_in_shots = true
+
+[clients]
+# Single client (default): the robot uses <checkout>/Client, no locking.
+# Multi-client mode: set lock = true and list the client copies robots may use under [clients.agents].
+# Robots then need a lock from robot/client-lock.ps1 and refuse any client that is not one of the agents
+# (in particular `user`, the copy you play on).
+lock = false
+user = ""
+lock_dir = "robot/locks"
+
+[clients.agents]
+# A = "D:/Games/LocalExile Client A"
+# B = "D:/Games/LocalExile Client B"
+
+[monitor]
+port = 8765
+# Optional: PresentMon.exe (https://github.com/GameTechDev/PresentMon) for per-client FPS. Empty = no FPS.
+presentmon = ""
+
+[loadtest]
+max = 6
+# Where the load test makes its detached worktrees lt-01, lt-02, ... (default: next to core.checkout).
+worktree_root = ""
+out_dir = "stacks/loadtest-results"
+
+[tracker]
+# Your GitHub login: the tracker follows every issue/PR in `org` that involves it.
+github_user = ""
+org = "LocalExile"
+main_repo = "LocalExile/LocalExile"
+# Your fork of main_repo (e.g. "<you>/LocalExile"), for tracker/sync.ps1. Empty = no fork sync.
+fork = ""
