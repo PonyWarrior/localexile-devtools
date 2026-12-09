@@ -142,5 +142,16 @@ disagree, the core repo wins. Paths below are relative to this repo; settings li
   non-ASCII in a PowerShell command line gets mangled (an en dash became `??`).
 - **Bot logins:** create a character and press Play in the same `client_control.py --stdio` session; split across
   calls, the bridge forgets the pending create and the client hangs on loading.
+- **Long robot loops (hundreds of rolls): wait on the Gateway log, not on the screen.** A 1000-use currency loop
+  that polled pixels after fixed sleeps took ~14 s a use; driven by the Gateway log it took ~6 s with the same
+  checks. Mark the log size before an action and poll for its exact line (the item id, `cursor: add item N`,
+  `(dropped)`) every ~50 ms; read every result from the line the server writes per use; drop items straight from the
+  cursor instead of placing and picking them up again; read tooltips on screen only every Nth use (OCR in a background
+  process) and say so in the report. Each `r.chat` costs ~2 s, so give items in as few commands as you can. Measure from
+  Gateway timestamps (gaps between one use's lines) before guessing where the time goes. Change area every ~25 uses so
+  dropped items don't pile up under the click point.
+- **Stopping your own robot run early:** Ctrl+C does not reach a run started hidden. Kill your run's own process tree
+  (by PID), stop its stack with `live.ps1 -Agent -Stop` in that checkout (yours, under your lock), and put back what
+  the scenario's `finish()` would have (e.g. the database copies from the run dir).
 - **Test baseline:** keep a note of upstream main's test counts and known flaky tests. A failure not in it: rerun that
   test alone, then on a clean worktree of `origin/main`, before deciding whose it is.
