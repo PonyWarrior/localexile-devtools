@@ -73,7 +73,13 @@ $env:ROBOT_LOCK_OWNER = "<task>"   # or auto_run.py ... --owner <task>
 python robot/auto_run.py <scenario>
 powershell -File robot/client-lock.ps1 release -Owner <task>
 powershell -File robot/client-lock.ps1 status
+powershell -File robot/idle-locks.ps1 -Minutes 30   # agent clients held that long with no game running on them
 ```
+
+`take` again under the same owner reuses its client. In `lock_dir`: `client-max.txt` caps how many agent clients are
+held at once, `client-reserve.txt` hands the next free client to the owner named in it, `robots-paused.flag` stops
+all agent takes (waiting ones keep waiting), and `client-lock.log` records every take/release with PID and parent PID.
+Release the client before an agent's turn ends: a lock held by an agent that has stopped blocks every other agent.
 
 The robot then refuses any client that is not an agent client whose lock `<owner>` holds (`lock_dir/client-<name>.lock\owner.txt`).
 It checks before `start()`, every `request`/`chat`/`rpc`, key, typed text, click, and `stop()`. `[robot] max_agent_stacks`

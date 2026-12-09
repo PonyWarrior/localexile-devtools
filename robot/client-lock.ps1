@@ -9,6 +9,11 @@
 #       user-*: takes the user client (only queues behind another user-* owner)
 #   client-lock.ps1 release -Owner "<task>"
 #   client-lock.ps1 status
+# A second take by the same owner reuses the client it already holds. Optional files in the lock dir:
+#   client-max.txt      a number: at most that many agent clients held at once (e.g. RAM); delete it to allow all
+#   client-reserve.txt  an owner name: that owner gets the next free agent client, other agents wait
+#   robots-paused.flag  no agent takes at all while it exists; waiting takes do not time out meanwhile
+# Every take/release is appended to client-lock.log there, to trace a lock nobody remembers taking.
 # Python must be on PATH (or set $env:PYTHON) to read the settings.
 param([Parameter(Mandatory)][ValidateSet('take','release','status')][string]$Action, [string]$Owner = '',
       [string]$Checkout = '', [int]$WaitMinutes = 60)
@@ -24,7 +29,8 @@ foreach ($p in $cfg.clients.agents.PSObject.Properties) { if ($p.Value) { $clien
 if (-not ($clients.Keys | ? { $_ -ne 'user' })) { throw "no agent clients: list them under [clients.agents] in devtools.toml" }
 New-Item -ItemType Directory -Force $dir | Out-Null
 function LockOf($k) { Join-Path $dir "client-$k.lock" }   # a directory: New-Item fails atomically if it exists
-function Holder($k) { $i = Join-Path (LockOf $k) 'owner.txt'; if (Test-Path $i) { (Get-Content $i -Raw).Trim() } }
+function Holder($k) { $i = Join-Path (LockOf $k) 'owner.txt'; if (Test-Path $i) { "$(Get-Content $i -TotalCount 1)".Trim() } }
+function Log($m) { "$(Get-Date -Format s) pid $PID ppid $((Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId) $m" | Add-Content (Join-Path $dir 'client-lock.log') }
 function Point($checkout, $target) {
     $j = Join-Path $checkout 'Client'
     $it = Get-Item $j -Force -ErrorAction SilentlyContinue
@@ -44,23 +50,38 @@ switch ($Action) {
       $keys = @($clients.Keys | ? { $_ -ne 'user' -and (Test-Path $clients[$_]) })
       if (-not $keys) { throw "none of the agent clients exists: $(($clients.Values) -join ', ')" }
     }
+    $all = $keys; $agent = $Owner -notlike 'user-*'
+    $res = Join-Path $dir 'client-reserve.txt'; $max = Join-Path $dir 'client-max.txt'
     $deadline = (Get-Date).AddMinutes($WaitMinutes); $said = $false
     while ($true) {
+      # one client per owner: a second take under the same owner (a leftover or restarted take) reuses the held one
+      $mine = @($clients.Keys | ? { "$(Holder $_)".StartsWith("$Owner since ") })
+      if ($mine) {
+        $k = $mine[0]; if ($Checkout) { Point $Checkout $clients[$k] }
+        "already held by $Owner"; "client: $($clients[$k])"; exit 0
+      }
+      $keys = $all
+      $r = if (Test-Path $res) { (Get-Content $res -Raw).Trim() } else { '' }
+      if ($agent -and $r -and $r -ne $Owner) { $keys = @() }   # shortcut: one reserved owner at a time
+      if ($agent -and (Test-Path (Join-Path $dir 'robots-paused.flag'))) { $keys = @(); $deadline = (Get-Date).AddMinutes($WaitMinutes) }
+      if ($agent -and (Test-Path $max) -and @($clients.Keys | ? { $_ -ne 'user' -and (Holder $_) }).Count -ge [int](Get-Content $max -Raw)) { $keys = @() }
       foreach ($k in $keys) {
         try { New-Item -ItemType Directory (LockOf $k) -ErrorAction Stop | Out-Null } catch { continue }
         "$Owner since $(Get-Date -Format s)" | Set-Content -Encoding utf8 (Join-Path (LockOf $k) 'owner.txt')
         if ($Checkout) {
           try { Point $Checkout $clients[$k] } catch { Remove-Item -Recurse -Force (LockOf $k); throw }  # no lock without a client
         }
+        Log "take $k $Owner"
+        if ($r -eq $Owner) { Remove-Item $res -ErrorAction SilentlyContinue }
         "taken by $Owner"; "client: $($clients[$k])"; exit 0
       }
-      if (-not $said) { "waiting; " + (($keys | % { "$_ held by: $(Holder $_)" }) -join '; '); $said = $true }
+      if (-not $said) { "waiting; " + (($all | % { $h = Holder $_; if ($h) { "$_ held by: $h" } else { "$_ free (client-max/reserve/paused)" } }) -join '; '); $said = $true }
       if ((Get-Date) -gt $deadline) { "timeout"; exit 1 }
-      Start-Sleep 20
+      Start-Sleep $(if ($r -eq $Owner) { 2 } else { 20 })   # the reserved owner polls fast
     }
   }
   'release' {
-    foreach ($k in $clients.Keys) { if ("$(Holder $k)".StartsWith("$Owner since ")) { Remove-Item -Recurse -Force (LockOf $k); "released $k"; exit 0 } }
+    foreach ($k in $clients.Keys) { if ("$(Holder $k)".StartsWith("$Owner since ")) { Remove-Item -Recurse -Force (LockOf $k); Log "release $k $Owner"; "released $k"; exit 0 } }
     "not held by $Owner"; exit 1
   }
 }

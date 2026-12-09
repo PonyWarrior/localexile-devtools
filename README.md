@@ -170,6 +170,13 @@ powershell -File robot/client-lock.ps1 release -Owner fix-123
 
 The robot then refuses to start or send any input unless `<checkout>\Client` is an agent client whose lock the owner
 holds, stops only the processes it started, and caps concurrent robot stacks at `[robot] max_agent_stacks`.
+
+A second `take` by the same owner reuses the client it already holds. Files you can drop in `[clients] lock_dir`:
+`client-max.txt` (a number: at most that many agent clients held at once, e.g. when RAM runs short),
+`client-reserve.txt` (an owner name: that owner gets the next free client), `robots-paused.flag` (no agent takes
+while it exists). Every take/release is logged to `client-lock.log` there. `powershell -File robot/idle-locks.ps1
+[-Minutes 30]` lists agent clients held that long with no game running on them (an agent that stopped while holding
+one); run it periodically from whatever supervises your agents.
 More in [robot/README.md](robot/README.md#multi-client-mode-optional).
 
 ## Configuration
