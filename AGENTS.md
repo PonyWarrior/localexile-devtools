@@ -76,11 +76,16 @@ disagree, the core repo wins. Paths below are relative to this repo; settings li
   ports, where the client cannot log in. If it happened, stop the stack and delete `data\stack.json`. (The robot puts
   `data\stack.json` back when it stops.) For a human's hand check, run the worktree on the default ports
   (`live.ps1 -PortBase 0`) and stop every other stack first, since worktrees may share one client.
-- **Junctions:** worktrees usually link `Client` (and often `Mods`) to the main checkout, and `data\clients\*` link
-  into the game client. A recursive delete follows them: one `Remove-Item -Recurse -Force` on a worktree deleted the
-  whole game client. Before deleting, list what will go (`Get-ChildItem -Recurse -Force -Attributes ReparsePoint`),
-  remove each link with `cmd /c rmdir <link>` (removes the link, never its target), then use `git worktree remove`.
-  Never recursive-delete a path that is or contains a link, a game client, server data or a repo you do not own.
+- **Junctions:** worktrees often link `Client` (and sometimes `Mods`) somewhere else, and `data\clients\*` link into
+  the game client. A recursive delete follows them: one `Remove-Item -Recurse -Force` on a worktree deleted the whole
+  game client, and so did a plain `git worktree remove` through `<worktree>\Client`. Never remove a worktree yourself:
+  use `worktree/remove.ps1 -Path <worktree>`, which unlinks every junction and symlink first (`cmd /c rmdir <link>`
+  removes the link, never its target). Never recursive-delete a path that is or contains a link, a game client,
+  server data or a repo you do not own.
+- **Never link or copy your own client into a worktree.** Create worktrees with `worktree/new.ps1` (no `Client`) and
+  point `Client` at an agent client with `robot/client-lock.ps1 take -Checkout <worktree>`. Full client copies in
+  worktrees (`data\clients\<name>`, tens of GB each) once filled a drive to zero; before finishing, check that
+  `data\clients` holds only junctions, not real folders.
 - **Recursive copies follow links too:** copying `data` copies the game client once per `data\clients\<session>`
   (tens of GB each). Use `robocopy /E /XJ /XD <src>\data\clients` and check the source for reparse points first.
 - **Building mods in a worktree whose `Mods` is a junction** writes the main checkout's `Mods\Binaries`, which a running

@@ -10,8 +10,8 @@ Every instance shares the one client folder, so this refuses to run in multi-cli
 Results: <[loadtest] out_dir>/<time>/result.json and log.txt. Size [robot] max_agent_stacks from the verdict (the
 instances themselves ignore that cap: ROBOT_MAX_AGENT_STACKS=0). The fps floor needs [monitor] presentmon; without it
 fps is unknown and only crashes, commit charge, RAM and VRAM end the run.
-Needs an `origin` remote with a `main` branch. The lt-NN worktrees stay for the next run; to remove one, first unlink
-its Client junction (`cmd /c rmdir <wt>\Client`, never Remove-Item -Recurse), then `git worktree remove <wt>`.
+Needs an `origin` remote with a `main` branch. The lt-NN worktrees stay for the next run; remove one only with
+worktree/remove.ps1 -Path <wt> (it unlinks the Client junction first; never git worktree remove / Remove-Item -Recurse).
 """
 import argparse, json, os, subprocess, sys, time, urllib.request
 from datetime import datetime

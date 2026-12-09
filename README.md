@@ -115,7 +115,7 @@ client at a time (in throwaway worktrees next to your checkout, sharing your cli
 charge and VRAM, stops at the first sign of trouble, then stops everything it started. Use the verdict for
 `[robot] max_agent_stacks` (its own instances ignore that cap). Without PresentMon the FPS floor is skipped. The
 worktrees (`<checkout>-loadtest\lt-NN`, detached at `origin/main`, so your checkout needs `origin` with `main`) stay for
-the next run; to remove one, first `cmd /c rmdir <wt>\Client` (only the junction), then `git worktree remove <wt>`.
+the next run; remove one only with `worktree/remove.ps1 -Path <wt>` (see [Worktrees](#worktrees)).
 Don't play while it runs; it refuses to run in multi-client mode.
 
 ## Tracker starter kit
@@ -178,6 +178,23 @@ while it exists). Every take/release is logged to `client-lock.log` there. `powe
 [-Minutes 30]` lists agent clients held that long with no game running on them (an agent that stopped while holding
 one); run it periodically from whatever supervises your agents.
 More in [robot/README.md](robot/README.md#multi-client-mode-optional).
+
+## Worktrees
+
+One worktree per issue, created and removed by script:
+
+```
+powershell -File worktree/new.ps1 -Issue 123 -Slug crash-on-login [-Prefix fix] [-Root <dir>]
+powershell -File worktree/remove.ps1 -Path <worktree> [-DeleteBranch]
+```
+
+`new.ps1` makes `<root>\123-crash-on-login` (default root `<checkout>-worktrees` next to `[core] checkout`) on branch
+`fix/123-crash-on-login` from the latest `origin/main`, copies `Mods`, `data` (minus per-checkout state such as
+`data\clients` and `data\stack.json`) and `Config` without following junctions, and does not link or copy `Client`: take
+an agent client with `client-lock.ps1 take -Checkout <worktree>`. `remove.ps1` refuses while something runs from the
+worktree or its `Client` is a locked agent client, stops its stack, unlinks every junction and symlink inside it, and
+only then removes it. Never remove a worktree with a plain `git worktree remove` or `Remove-Item -Recurse`: through a
+`Client` junction they delete the game client.
 
 ## Configuration
 
