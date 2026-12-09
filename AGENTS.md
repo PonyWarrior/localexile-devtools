@@ -73,6 +73,11 @@ disagree, the core repo wins. Paths below are relative to this repo; settings li
 
 ## Technical lessons
 
+- **Give the tracker a GitHub token.** Unauthenticated, the API allows 60 requests per hour per IP; with ~75 tracked
+  items the watcher hit `403 API rate limit exceeded` and failed every run for 12+ hours. A failed run saves no state,
+  so it never recovers on its own. Pass `args.token` (output of `gh auth token`, 5000/hour) when creating the
+  automation; it stays in the local automation settings, never in a commit (see `tracker/README.md`).
+
 - **Saves are written only on an area change, logout/disconnect or a clean Gateway exit.** `live.ps1 -Stop`
   force-kills the Gateway, so everything since the character's last area change is lost. Before stopping any stack,
   change area once (`/goto 1_1_town`) or go to character select. Tell human testers the same.

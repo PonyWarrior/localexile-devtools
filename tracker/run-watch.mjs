@@ -1,5 +1,6 @@
 // Run tracker/watch.js once from a shell (Node 18+), without OpenCode:
-//   node tracker/run-watch.mjs            (settings from [tracker] in devtools.toml, via devtools_config.py)
+//   node tracker/run-watch.mjs            (settings from [tracker] in devtools.toml, via devtools_config.py;
+//                                          set GITHUB_TOKEN, e.g. from `gh auth token`, for 5000 API requests/hour)
 // Keeps its state in tracker/watch-state.json and prints the changes since the last run (nothing on the first run).
 // Schedule it with Task Scheduler or cron, e.g. every 10 minutes.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -15,6 +16,6 @@ const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")
 const body = readFileSync(join(here, "watch.js"), "utf8");
 const AsyncFunction = (async () => {}).constructor;
 const watch = new AsyncFunction("input", "tools", body);
-const out = await watch({ state, args: { user: t.github_user, org: t.org, mainRepo: t.main_repo, extraRepos: t.extra_repos } }, undefined);
+const out = await watch({ state, args: { user: t.github_user, org: t.org, mainRepo: t.main_repo, extraRepos: t.extra_repos, token: process.env.GITHUB_TOKEN } }, undefined);
 writeFileSync(stateFile, JSON.stringify(out.state, null, 1));
 if (out.send) console.log(out.send.prompt);

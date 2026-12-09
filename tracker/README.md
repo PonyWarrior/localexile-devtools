@@ -33,13 +33,21 @@ powershell -ExecutionPolicy Bypass -File tracker/sync.ps1
 ## Schedule it
 
 - **Task Scheduler / cron:** run `node tracker/run-watch.mjs` every 10 minutes and `sync.ps1` every 30 minutes; send
-  the output wherever you like (a log file, a notification). Keep the watcher at 10 minutes or slower: the
-  unauthenticated GitHub API allows 60 requests per hour, and only changed items cost extra calls.
+  the output wherever you like (a log file, a notification). Keep the watcher at 10 minutes or slower. Set
+  `GITHUB_TOKEN` (e.g. `$env:GITHUB_TOKEN = gh auth token` in the scheduled script) so it gets 5000 API requests per
+  hour instead of 60.
 - **OpenCode automations:** create a Code Mode automation whose body is the contents of `watch.js`, with
   `args: { user: "<login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile" }` (add `extraRepos: ["owner/repo"]` for repos outside the org; from a shell
   that is `[tracker] extra_repos`). When it returns `send`, the
   prompt goes to your agent session, which can read the items and draft replies. To also forward `sync.ps1` alerts,
   run `sync.ps1` in a second automation and pass its name as `args.syncAutomation`. To change the code later without
-  losing state, pass the old state as `args.seed`.
+  losing state, pass the old state as `args.seed` (it is used only if it has `.items`).
+- **Pass a token.** Without one the watcher uses the unauthenticated GitHub API, 60 requests per hour per IP; with a
+  few dozen tracked items that runs out, every run fails with `403 API rate limit exceeded`, and since a failed run
+  saves no state the next run starts from the same point and fails again: it never recovers by itself. Add the output
+  of `gh auth token` (read-only scopes are enough) as `args.token` when you create the automation, e.g.
+  `args: { user: "<login>", seed: <old state>, token: "<output of gh auth token>" }`. The token is sent only to
+  api.github.com as an `Authorization: Bearer` header and is stored locally in the automation's settings. Never commit
+  it or paste it into a file in this repo, an issue or a PR.
 
 The watcher only reports; it never posts. Anything public (claims, comments, PRs) stays your decision.

@@ -3,17 +3,20 @@
 // Runs as an OpenCode Code Mode automation body (see tracker/README.md), or from a shell with `node tracker/run-watch.mjs`.
 // input.args: { user: "<your GitHub login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile",
 //               extraRepos: ["owner/repo", ...] (optional: repos outside the org, e.g. a mod repo where you have a PR),
-//               syncAutomation: "<name of the automation running tracker/sync.ps1>" (optional), seed: <old state> (optional) }
-// Unauthenticated GitHub API (60 core requests/hour per IP): only changed items cost extra calls.
+//               syncAutomation: "<name of the automation running tracker/sync.ps1>" (optional), seed: <old state> (optional),
+//               token: "<GitHub token>" (optional but recommended, e.g. the output of `gh auth token`) }
+// Without args.token the GitHub API allows 60 core requests/hour per IP; with it, 5000/hour. Only changed items cost
+// extra calls, but a few dozen tracked items can still exhaust 60/hour, and a failed run saves no state (see README).
 const args = (input && input.args) || {};
 const ME = args.user, ORG = args.org || "LocalExile", MAIN = args.mainRepo || "LocalExile/LocalExile", API = "https://api.github.com";
 if (!ME) throw new Error("args.user (your GitHub login) is required");
 // args.seed carries the old state over when the automation is recreated to change its code.
-const st = (input && input.state) || args.seed || { items: {} };
+const st = (input && input.state) || (args.seed && args.seed.items ? args.seed : null) || { items: {} };
 const runs = st.runs || 0;  // runs before this one: 0 = first sight, which reports nothing old
 st.runs = runs + 1;
 const get = async (p) => {
-  const r = await fetch(API + p, { headers: { Accept: "application/vnd.github+json", "User-Agent": "localexile-devtools-tracker" } });
+  const r = await fetch(API + p, { headers: { Accept: "application/vnd.github+json", "User-Agent": "localexile-devtools-tracker",
+    ...(args.token ? { Authorization: `Bearer ${args.token}` } : {}) } });
   if (!r.ok) throw new Error(`${r.status} ${p}: ${(await r.text()).slice(0, 200)}`);
   return r.json();
 };
