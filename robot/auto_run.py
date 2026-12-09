@@ -16,13 +16,14 @@ A scenario is scenarios/<name>.py with:
   finish(r, v)                      optional, after the stack stopped (also after a failed setup)
   CHARACTER = "Name"                optional (default [game] character in devtools.toml)
   CHECKOUT = path | {"on": path, "off": path}   optional (default robot.DEFAULT_CHECKOUT); for a core fix "off" is
-                                                 a worktree of origin/main
+                                                 a worktree of origin/main; env ROBOT_CHECKOUT_ON / ROBOT_CHECKOUT_OFF
+                                                 (ROBOT_CHECKOUT_<VARIANT>) overrides it without editing the scenario
 Reports and screenshots go to [robot] runs_dir/<time>-<scenario>-<variant>/ (report.json, run.log, NN-step.png/.jpg).
 """
 import importlib.util, json, os, subprocess, sys, time
 from datetime import datetime
 from pathlib import Path
-from robot import HERE, RUNS, Robot, RobotError, Crash
+from robot import HERE, LOCK_DIR, RUNS, Robot, RobotError, Crash
 
 
 def load(name):
@@ -45,6 +46,7 @@ def run(name, variant="on", only=None, keep_going=False):
         lines.append(s)
 
     checkout = getattr(sc, "CHECKOUT", {}).get(variant) if isinstance(getattr(sc, "CHECKOUT", None), dict) else getattr(sc, "CHECKOUT", None)
+    checkout = os.environ.get(f"ROBOT_CHECKOUT_{variant.upper()}") or checkout
     try:
         r = Robot(**({"checkout": checkout} if checkout else {}), run_dir=run_dir, log=log)
     except Exception as e:  # still write report.json, or the monitor shows this run as in progress
@@ -158,6 +160,10 @@ def main():
         print(__doc__, file=sys.stderr)
         sys.exit(2)
     name = a[0]
+    paused = LOCK_DIR / "robots-paused.flag"  # the same flag client-lock.ps1 honours: no robot run starts meanwhile
+    if paused.exists():
+        print(f"robots paused ({paused}): {paused.read_text(errors='replace').strip()}", file=sys.stderr)
+        sys.exit(2)
     if "--owner" in a:  # the -Owner of the client lock; --ab child runs inherit it through the environment
         os.environ["ROBOT_LOCK_OWNER"] = a[a.index("--owner") + 1]
     only = set(map(int, a[a.index("--only") + 1].split(","))) if "--only" in a else None

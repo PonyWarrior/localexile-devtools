@@ -78,7 +78,7 @@ powershell -File robot/idle-locks.ps1 -Minutes 30   # agent clients held that lo
 
 `take` again under the same owner reuses its client. In `lock_dir`: `client-max.txt` caps how many agent clients are
 held at once, `client-reserve.txt` hands the next free client to the owner named in it, `robots-paused.flag` stops
-all agent takes (waiting ones keep waiting), and `client-lock.log` records every take/release with PID and parent PID.
+all agent takes (waiting ones keep waiting) and makes `auto_run.py` refuse to start (exit 2), and `client-lock.log` records every take/release with PID and parent PID.
 Release the client before an agent's turn ends: a lock held by an agent that has stopped blocks every other agent.
 
 The robot then refuses any client that is not an agent client whose lock `<owner>` holds (`lock_dir/client-<name>.lock\owner.txt`).

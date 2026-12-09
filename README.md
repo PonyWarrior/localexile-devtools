@@ -183,7 +183,8 @@ More in [robot/README.md](robot/README.md#multi-client-mode-optional).
 
 All settings live in `devtools.toml` (git-ignored); `devtools.example.toml` documents every key. `python
 devtools_config.py --json` prints the resolved settings as JSON (password masked) (that is how the PowerShell and Node scripts read them).
-`LOCALEXILE_DEVTOOLS_CONFIG` points at another settings file. Environment overrides: `ROBOT_CHECKOUT`, `ROBOT_FPS`,
+`LOCALEXILE_DEVTOOLS_CONFIG` points at another settings file. Environment overrides: `ROBOT_CHECKOUT`, `ROBOT_CHECKOUT_<VARIANT>` (e.g. `ROBOT_CHECKOUT_OFF`: the checkout
+`auto_run.py` uses for that variant, over the scenario's `CHECKOUT`), `ROBOT_FPS`,
 `ROBOT_LOCK_OWNER`, `ROBOT_MAX_AGENT_STACKS`, `ROBOT_BACKEND`, `PYTHON` (interpreter used by the `.ps1`/`.mjs`/`.cmd` scripts).
 
 ## Contributing
