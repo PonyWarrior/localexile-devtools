@@ -339,6 +339,12 @@ class Robot:
         self.server_pids = self.own_servers()  # no stack ran here before (preflight): these are this run's
         if "servers up" not in r.stdout:
             raise RobotError("servers did not start: " + (r.stdout + r.stderr)[-800:])
+        # live.ps1 only warns when a module or mod fails to build, and the Gateway then loads that project's old dll:
+        # the run would test stale code.
+        if "did not build" in r.stdout + r.stderr:
+            self.stop()
+            raise RobotError("a module or mod did not build, the run would use its old binaries: "
+                             + next(l for l in (r.stdout + r.stderr).splitlines() if "did not build" in l))
         folder = self.checkout / "data" / "clients" / SESSION
         folder.mkdir(parents=True, exist_ok=True)
         if not (folder / "gateway_list.txt").exists():  # live.ps1 hard-links it, which fails across drives
