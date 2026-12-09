@@ -589,6 +589,10 @@ class Robot:
         if not self.started:
             return
         try:
+            self.close_exception()  # capture it before the client is killed
+        except Exception as e:
+            self.log(f"stop: exception window check failed: {e!r}")
+        try:
             if self.control:
                 self.control.__exit__(None, None, None)
         except Exception:
@@ -634,8 +638,59 @@ class Robot:
         return res
 
     def check_alive(self):
+        if self.pid and (text := self.close_exception()) is not None:
+            raise Crash(f"client pid {self.pid} showed an exception window: {text}")
         if self.pid and not any(pid == self.pid for _, pid in game_processes()):
             raise Crash(f"client pid {self.pid} is gone")
+
+    def exception_window(self):
+        """The client's visible message box (dialog class #32770, e.g. "Exception: Buffer Underflow"), or None."""
+        found = []
+
+        @ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+        def cb(h, _):
+            pid, cls = W.DWORD(), ctypes.create_unicode_buffer(64)
+            u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            u.GetClassNameW(h, cls, 64)
+            if pid.value == self.pid and cls.value == "#32770" and u.IsWindowVisible(h):
+                found.append(h)
+            return True
+        u.EnumWindows(cb, 0)
+        return found[0] if found else None
+
+    def close_exception(self, timeout=10):
+        """Capture a client exception window (exception-window.png in the run dir, its text in the log), then close it:
+        WM_CLOSE, and kill the client if the window is still there after timeout s, so a hung dialog never stays on
+        the user's screen. Returns the window's text, or None when there is none."""
+        h = self.exception_window()
+        if not h:
+            return None
+        texts = []
+
+        @ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+        def child(c, _):
+            b = ctypes.create_unicode_buffer(512)
+            if u.GetWindowTextW(c, b, 512) and b.value.strip():
+                texts.append(b.value.strip())
+            return True
+        title = ctypes.create_unicode_buffer(256)
+        u.GetWindowTextW(h, title, 256)
+        u.EnumChildWindows(h, child, 0)
+        text = " | ".join([title.value] + texts)
+        try:
+            img = self.shot(hwnd=h, flags=2)  # PW_RENDERFULLCONTENT, whole window with its title bar
+            self.save(img, "exception-window")
+        except Exception as e:
+            self.log(f"exception window capture failed: {e!r}")
+        self.log(f"client exception window: {text}; closing it")
+        u.PostMessageW(h, 0x10, 0, 0)  # WM_CLOSE
+        end = time.time() + timeout
+        while time.time() < end and u.IsWindow(h) and u.IsWindowVisible(h):
+            time.sleep(0.5)
+        if u.IsWindow(h) and u.IsWindowVisible(h):
+            self.log(f"exception window still open after {timeout} s: killing client pid {self.pid}")
+            subprocess.run(["taskkill", "/f", "/t", "/pid", str(self.pid)], capture_output=True)
+        return text
 
     def request(self, req, timeout_ok=False):
         """One client_control request, e.g. {"command": "command", "text": "/state"}; raises unless ok."""
@@ -692,10 +747,10 @@ class Robot:
         except RobotError:
             pass
 
-    def shot(self, path=None):
+    def shot(self, path=None, hwnd=None, flags=3):
         """Screenshot of the client as a PIL image: LECE /screenshot, else PrintWindow (PW_CLIENTONLY|PW_RENDERFULLCONTENT)
-        of the background window."""
-        if self.lece:
+        of the background window. hwnd/flags: PrintWindow of another window (e.g. flags=2: a dialog with its frame)."""
+        if self.lece and hwnd is None:
             self.ensure_overlay_hidden()
             # with the overlay mod the overlay layer also draws its HUD strip (top right) and toasts while hidden
             img = self.lece.screenshot(bool(CFG["robot"]["lece_overlay_in_shots"]) and not self.overlay_mod)
@@ -709,15 +764,19 @@ class Robot:
             if path:
                 img.save(path)
             return img
-        h = self.window()
+        h = hwnd or self.window()
         r = W.RECT()
-        u.GetClientRect(h, ctypes.byref(r))
+        if flags & 1:
+            u.GetClientRect(h, ctypes.byref(r))
+        else:
+            u.GetWindowRect(h, ctypes.byref(r))
+            r = W.RECT(0, 0, r.right - r.left, r.bottom - r.top)
         w, hh = r.right, r.bottom
         dc = u.GetDC(h)
         mdc = g.CreateCompatibleDC(dc)
         bmp = g.CreateCompatibleBitmap(dc, w, hh)
         g.SelectObject(mdc, bmp)
-        u.PrintWindow(h, mdc, 3)
+        u.PrintWindow(h, mdc, flags)
         bi = (ctypes.c_uint32 * 10)(40, w, (-hh) & 0xFFFFFFFF, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
         buf = ctypes.create_string_buffer(w * hh * 4)
         g.GetDIBits(mdc, bmp, 0, hh, buf, bi, 0)

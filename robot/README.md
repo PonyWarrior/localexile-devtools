@@ -30,6 +30,11 @@ python robot/auto_run.py my_mod --only 3,4 --keep-going
 Reports: `[robot] runs_dir/<time>-<scenario>-<variant>/report.json`, `run.log`, a PNG + 640 px JPG per step with
 `shot=True` (and on failure).
 
+A client exception message box (e.g. "Exception: Buffer Underflow") ends the run as a crash (exit 3): the robot saves
+it as `exception-window.png`, logs its text, closes it and kills the client if it will not close, so no dialog is left
+on your screen. `python robot/selftest_exception.py` checks this with a dummy message box (no game needed; it shows two
+small message boxes for a few seconds).
+
 Manual poking: `python robot/robot.py up --hold 1500` (as a background shell; logs in the `[game]` character), then
 from other shells `robot.py shot|key|type|chat|click-ref|locate|raw|req ...` (they attach only to the `Game.patched.exe` running
 from `<checkout>\Client`). Offline: `robot.py ocr <shot.png> [x y w h]`, `robot.py locate <ref> <shot.png>`,
