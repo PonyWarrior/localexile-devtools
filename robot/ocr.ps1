@@ -1,7 +1,7 @@
 # Read text from part of a screenshot with Windows' built-in OCR (WinRT, Windows PowerShell 5.1 only).
-# powershell -NoProfile -File ocr.ps1 -Path shot.png [-Box "x,y,w,h"] [-Scale 3]
-# Prints one recognised line per output line.
-param([Parameter(Mandatory)][string]$Path, [string]$Box = "", [int]$Scale = 3)
+# powershell -NoProfile -File ocr.ps1 -Path shot.png [-Box "x,y,w,h"] [-Scale 3] [-Boxes]
+# Prints one recognised line per output line; with -Boxes as "x,y,w,h<TAB>text" (screenshot pixels).
+param([Parameter(Mandatory)][string]$Path, [string]$Box = "", [int]$Scale = 3, [switch]$Boxes)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Runtime.WindowsRuntime
 $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
@@ -31,6 +31,13 @@ try {
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('en-US'))
     if (-not $engine) { throw "en-US OCR language not installed: in an elevated PowerShell run Add-WindowsCapability -Online -Name 'Language.OCR~~~en-US~0.0.1.0'" }
     $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-    $result.Lines | % { $_.Text }
+    if ($Boxes) {
+        $result.Lines | % {   # the line's box = union of its words' boxes, mapped back from the upscaled crop
+            $w = $_.Words | % { $_.BoundingRect }
+            $x0 = ($w | % X | Measure -Minimum).Minimum; $y0 = ($w | % Y | Measure -Minimum).Minimum
+            $x1 = ($w | % { $_.X + $_.Width } | Measure -Maximum).Maximum; $y1 = ($w | % { $_.Y + $_.Height } | Measure -Maximum).Maximum
+            "{0},{1},{2},{3}`t{4}" -f [int]($r.X + $x0 / $Scale), [int]($r.Y + $y0 / $Scale), [int](($x1 - $x0) / $Scale), [int](($y1 - $y0) / $Scale), $_.Text
+        }
+    } else { $result.Lines | % { $_.Text } }
     $stream.Dispose()
 } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
