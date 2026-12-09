@@ -2,6 +2,7 @@
 // mentioned, commented, reviewed): new comments, reviews, code comments, labels, assignees, state, CI checks, merges.
 // Runs as an OpenCode Code Mode automation body (see tracker/README.md), or from a shell with `node tracker/run-watch.mjs`.
 // input.args: { user: "<your GitHub login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile",
+//               extraRepos: ["owner/repo", ...] (optional: repos outside the org, e.g. a mod repo where you have a PR),
 //               syncAutomation: "<name of the automation running tracker/sync.ps1>" (optional), seed: <old state> (optional) }
 // Unauthenticated GitHub API (60 core requests/hour per IP): only changed items cost extra calls.
 const args = (input && input.args) || {};
@@ -18,7 +19,8 @@ const get = async (p) => {
 };
 const short = (s) => (s || "").replace(/\s+/g, " ").slice(0, 300);
 
-const search = await get(`/search/issues?q=${encodeURIComponent(`org:${ORG} involves:${ME}`)}&per_page=100`);
+const EXTRA = args.extraRepos || [];
+const search = await get(`/search/issues?q=${encodeURIComponent(`org:${ORG} ${EXTRA.map(r => `repo:${r} `).join("")}involves:${ME}`)}&per_page=100`);
 const events = [];
 for (const it of search.items) {
   const REPO = it.repository_url.split("/repos/")[1], n = it.number, isPr = !!it.pull_request;

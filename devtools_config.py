@@ -20,7 +20,8 @@ DEFAULTS = {
     "clients": {"lock": False, "user": "", "agents": {}, "lock_dir": "robot/locks"},
     "monitor": {"port": 8765, "presentmon": ""},
     "loadtest": {"max": 6, "worktree_root": "", "out_dir": "stacks/loadtest-results"},
-    "tracker": {"github_user": "", "org": "LocalExile", "main_repo": "LocalExile/LocalExile", "fork": ""},
+    "tracker": {"github_user": "", "org": "LocalExile", "main_repo": "LocalExile/LocalExile", "fork": "",
+                "extra_repos": []},
 }
 PATHS = [("core", "checkout"), ("core", "extra_checkouts"), ("robot", "checkout"), ("robot", "runs_dir"),
          ("clients", "user"), ("clients", "agents"), ("clients", "lock_dir"), ("monitor", "presentmon"),

@@ -67,3 +67,5 @@ org = "LocalExile"
 main_repo = "LocalExile/LocalExile"
 # Your fork of main_repo (e.g. "<you>/LocalExile"), for tracker/sync.ps1. Empty = no fork sync.
 fork = ""
+# Repos outside `org` to watch too (e.g. a mod's own repo where you have a PR open): ["owner/repo", ...].
+extra_repos = []

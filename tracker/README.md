@@ -36,7 +36,8 @@ powershell -ExecutionPolicy Bypass -File tracker/sync.ps1
   the output wherever you like (a log file, a notification). Keep the watcher at 10 minutes or slower: the
   unauthenticated GitHub API allows 60 requests per hour, and only changed items cost extra calls.
 - **OpenCode automations:** create a Code Mode automation whose body is the contents of `watch.js`, with
-  `args: { user: "<login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile" }`. When it returns `send`, the
+  `args: { user: "<login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile" }` (add `extraRepos: ["owner/repo"]` for repos outside the org; from a shell
+  that is `[tracker] extra_repos`). When it returns `send`, the
   prompt goes to your agent session, which can read the items and draft replies. To also forward `sync.ps1` alerts,
   run `sync.ps1` in a second automation and pass its name as `args.syncAutomation`. To change the code later without
   losing state, pass the old state as `args.seed`.
