@@ -48,8 +48,8 @@ disagree, the core repo wins. Paths below are relative to this repo; settings li
   on CI. Mark such tests the way the core repo does (game-files-only test attributes), and before the PR build and
   run the new tests in a clean detached worktree without data.
 - **Mutation checks:** prove a test catches the bug by breaking the fix and watching it fail. After restoring a file
-  from a copy, touch its timestamp (or use `git stash`/`git checkout` round trips): a restored old mtime makes MSBuild
-  keep the mutant's build as up to date.
+  from a copy, touch its timestamp (or use `git checkout` round trips): a restored old mtime makes MSBuild keep the
+  mutant's build as up to date.
 - **Bundle small fixes.** The core repo allows only a few open PRs per contributor (see its CONTRIBUTING.md; GitHub
   refuses one more). The point of the limit is fewer, larger PRs: collect small fixes on one bundle branch, one commit
   per fix, with a `Closes #N` line for each in the body. Split only when a change is large or unrelated enough to need
@@ -64,6 +64,12 @@ disagree, the core repo wins. Paths below are relative to this repo; settings li
   now; drop or rescope the work if upstream already fixed it.
 - **Split work across agents** when parts are independent (exploration, reviews, test writing, robot runs, log
   analysis) and run them in parallel.
+- **Rebase before every review round, the final robot run and every push**: fetch upstream and rebase if behind, so
+  reviews and evidence are about the code that will actually be merged.
+- **An agent ends a turn only when it is done, blocked or asking**, and says which in its first line: `DONE`,
+  `BLOCKED: <what>` or `QUESTION: <what>`. A turn that ends with "Next I'll ..." is a stall nothing wakes up (one sat
+  three hours holding a client while others queued). Release the game client before any turn ends. Whoever supervises
+  agents treats a "next I'll" result as a stall and sends it on, and runs `robot/idle-locks.ps1` periodically.
 
 ## Technical lessons
 
@@ -98,7 +104,19 @@ disagree, the core repo wins. Paths below are relative to this repo; settings li
   must stop nothing. One robot run per checkout at a time: two runs restart each other's stack.
 - **Cap the number of stacks by RAM.** A full stack plus a drawn client takes about 5 GB of RAM and about 9 GB of
   commit charge; the commit limit (RAM + page file) is usually hit first (WinError 1455). Measure yours with
-  `stacks/loadtest.py` and set `[robot] max_agent_stacks`, keeping room for your own stack.
+  `stacks/loadtest.py` and set `[robot] max_agent_stacks`, keeping room for your own stack. When RAM runs short at
+  times (your own heavy jobs), cap agent clients with `client-max.txt` in `[clients] lock_dir` instead of hoping agents
+  hold back; never work around the lock.
+- **A module that fails to build leaves its old binaries in place**, and a stack started anyway runs the old code: a
+  "pass" then proves nothing. The robot refuses to run when `live.ps1` reports that a module or mod did not build; do
+  the same in your own runs and fix the build first.
+- **MSBuild node reuse** leaves dozens of idle `dotnet MSBuild.dll` workers behind (one machine had ~45, ~7 GB), which
+  slows everything that starts later. Set `MSBUILDDISABLENODEREUSE=1` (or pass `-nodeReuse:false`) in agent shells.
+- **No `git stash` across worktrees:** all worktrees of a repo share one stash list, so one agent's `git stash pop` can
+  apply another worktree's changes. Use a commit on a temporary branch or a patch file.
+- **Client exception dialogs and fault injection.** Breaking a client's files on purpose pops game error dialogs,
+  which can land on your human's screen: ask first. The robot treats a client exception window as a crash, saves it as
+  `exception-window.png`, closes it and kills a client whose dialog will not close.
 - **Robot clients run at 30 fps** in and out of focus (`[robot] fps`): uncapped background clients waste GPU and
   starve the stacks around them.
 - **LECE control plane tokens stay secret.** With `[robot] backend = auto|lece` the robot gives the client a fresh random
