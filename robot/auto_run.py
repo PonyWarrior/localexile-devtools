@@ -181,8 +181,8 @@ def main():
         start = lambda v: subprocess.Popen([sys.executable, __file__, name, "--variant", v, *extra], cwd=HERE,
                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
                                            errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        # serial: a checkout has one data folder and one robot session, so variants sharing it run one after another
         sys.stdout.reconfigure(errors="replace")  # the children's lines may hold text the parent's code page lacks
+        # serial: a checkout has one data folder and one robot session, so variants sharing it run one after another
         procs = {} if serial else {v: start(v) for v in variants}
         codes, results = [], []
         try:
