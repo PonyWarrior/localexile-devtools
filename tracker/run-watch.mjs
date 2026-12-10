@@ -16,6 +16,6 @@ const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")
 const body = readFileSync(join(here, "watch.js"), "utf8");
 const AsyncFunction = (async () => {}).constructor;
 const watch = new AsyncFunction("input", "tools", body);
-const out = await watch({ state, args: { user: t.github_user, org: t.org, mainRepo: t.main_repo, extraRepos: t.extra_repos, token: process.env.GITHUB_TOKEN } }, undefined);
+const out = await watch({ state, args: { user: t.github_user, org: t.org, mainRepo: t.main_repo, extraRepos: t.extra_repos, token: process.env.GITHUB_TOKEN, budgetMs: Infinity } }, undefined);
 writeFileSync(stateFile, JSON.stringify(out.state, null, 1));
 if (out.send) console.log(out.send.prompt);

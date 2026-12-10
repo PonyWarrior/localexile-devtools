@@ -5,7 +5,7 @@
 //               extraRepos: ["owner/repo", ...] (optional: repos outside the org, e.g. a mod repo where you have a PR),
 //               syncAutomation: "<name of the automation running tracker/sync.ps1>" (optional), seed: <old state> (optional),
 //               token: "<GitHub token>" (optional but recommended, e.g. the output of `gh auth token`),
-//               budgetMs: 18000 (optional: time budget per run, see below) }
+//               budgetMs: 18000 (optional: time budget per run in ms, see below; 0 defers everything) }
 // Without args.token the GitHub API allows 60 core requests/hour per IP; with it, 5000/hour. Only changed items cost
 // extra calls, but a few dozen tracked items can still exhaust 60/hour, and a failed run saves no state (see README).
 const args = (input && input.args) || {};
@@ -24,16 +24,20 @@ const get = async (p) => {
 const short = (s) => (s || "").replace(/\s+/g, " ").slice(0, 300);
 
 const EXTRA = args.extraRepos || [];
-// OpenCode kills a Code Mode run at 30 s and then saves no state, so the same work repeats and times out forever.
-// Past the budget, leave the remaining items unchanged (their old state stays) for the next run to check.
-const BUDGET = args.budgetMs || 18000, t0 = Date.now(); let deferred = 0;
+// Observed with OpenCode's automation runner (2026-12): a Code Mode run is stopped at 30 s and then saves no state, so
+// the same work repeats and times out forever. Past the budget, leave the remaining items unchanged (their old state
+// stays) and check them first next run. The budget is checked between items only; one item makes up to 6 calls, which
+// the 12 s of headroom covers. run-watch.mjs (no such limit) passes Infinity.
+const BUDGET = args.budgetMs ?? 18000, t0 = Date.now(), late = [];
+const due = new Set(st.deferred || []), quiet = new Set(st.quiet || []);
+// Main-repo items are keyed by bare number; other repos by "owner/repo#n".
+const repoOf = it => it.repository_url.split("/repos/")[1], keyOf = it => repoOf(it) === MAIN ? String(it.number) : `${repoOf(it)}#${it.number}`;
 const search = await get(`/search/issues?q=${encodeURIComponent(`org:${ORG} ${EXTRA.map(r => `repo:${r} `).join("")}involves:${ME}`)}&per_page=100`);
 const events = [];
-for (const it of search.items) {
-  if (Date.now() - t0 > BUDGET) { deferred++; continue; }
-  const REPO = it.repository_url.split("/repos/")[1], n = it.number, isPr = !!it.pull_request;
-  // Main-repo items are keyed by bare number; other repos by "owner/repo#n".
-  const key = REPO === MAIN ? String(n) : `${REPO}#${n}`, ref = REPO === MAIN ? `#${n}` : `${REPO}#${n}`, prev = st.items[key];
+for (const it of [...search.items.filter(i => due.has(keyOf(i))), ...search.items.filter(i => !due.has(keyOf(i)))]) {
+  const REPO = repoOf(it), n = it.number, isPr = !!it.pull_request, key = keyOf(it);
+  if (Date.now() - t0 > BUDGET) { late.push(key); continue; }
+  const ref = REPO === MAIN ? `#${n}` : `${REPO}#${n}`, prev = st.items[key];
   const cur = { updated: it.updated_at, state: it.state, labels: it.labels.map(l => l.name).sort().join(","),
     assignees: it.assignees.map(a => a.login).sort().join(","), checks: prev ? prev.checks : "", merged: prev ? prev.merged : !!(it.pull_request && it.pull_request.merged_at) };
   const lines = [];
@@ -52,8 +56,8 @@ for (const it of search.items) {
     if (!lines.length) lines.push("updated (no new comments from others; check timeline)");
   }
   // CI status does not bump updated_at, so poll checks for open PRs: every other run (3 calls per PR against
-  // the 60/h unauthenticated limit), and at once when the PR changed or is new.
-  if (isPr && it.state === "open" && (!prev || prev.updated !== cur.updated || runs % 2 === 0)) {
+  // the 60/h unauthenticated limit), and at once when the PR changed, is new or was deferred (it missed its turn).
+  if (isPr && it.state === "open" && (!prev || prev.updated !== cur.updated || runs % 2 === 0 || due.has(key))) {
     const pr = await get(`/repos/${REPO}/pulls/${n}`);
     cur.merged = pr.merged;
     const cr = await get(`/repos/${REPO}/commits/${pr.head.sha}/check-runs?per_page=100`);
@@ -70,13 +74,15 @@ for (const it of search.items) {
   } else if (isPr && prev && !prev.merged && it.pull_request.merged_at) { cur.merged = true; lines.push("MERGED"); }
   st.items[key] = cur;
   if (lines.length && prev) events.push(`${ref} ${isPr ? "PR" : "issue"} "${it.title}" (${it.html_url}):\n  - ${lines.join("\n  - ")}`);
-  else if (!prev && runs > 0) {
+  else if (!prev && runs > 0 && !quiet.has(key)) {
     // Bots (e.g. PR hygiene) comment right after a PR opens, before first sight: report existing comments too.
     const existing = it.comments ? (await get(`/repos/${REPO}/issues/${n}/comments?per_page=30`)).filter(c => c.user.login !== ME).map(c => `comment by ${c.user.login}: ${short(c.body)}`) : [];
     events.push(`${ref} ${isPr ? "PR" : "issue"} "${it.title}" (${it.html_url}): now tracked (${it.state})${existing.map(l => `\n  - ${l}`).join("")}`);
   }
 }
-if (deferred) events.push(`(${deferred} tracked items not checked this run; the next run continues)`);
+st.deferred = late;
+// Items deferred on first sight stay first sight (no "now tracked" flood) until a run reaches them.
+st.quiet = late.filter(k => runs === 0 || quiet.has(k));
 // Optional: forward upstream-sync alerts from the automation running tracker/sync.ps1; it re-emits them for an hour, dedup here.
 if (args.syncAutomation && typeof tools !== "undefined" && tools && tools.automation) {
   const sync = (await tools.automation.list()).automations.find(a => a.name === args.syncAutomation);
@@ -90,5 +96,6 @@ if (args.syncAutomation && typeof tools !== "undefined" && tools && tools.automa
     st.syncSeen = [...seen, ...fresh].slice(-200);
   }
 }
-if (!events.length) return { state: st };
+if (!events.length) return { state: st };  // a deferral alone does not wake the session
+if (late.length) events.push(`(${late.length} items not checked this run; the next run checks them first)`);
 return { state: st, send: { prompt: `[issue tracker] Changes on tracked ${ORG} items:\n${events.join("\n")}\n\nReview each (gh issue view / gh pr view --comments), respond or act per the project's CONTRIBUTING.md, and update the related work.` } };
