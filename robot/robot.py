@@ -253,8 +253,8 @@ class Robot:
         self._tel = None  # (stop event, thread) of the overlay telemetry writer
         self.marks = {}
         os.chdir(self.checkout)
-        # Load this checkout's client_control by path: a plain import would reuse another checkout's cached module
-        # when one process drives two checkouts (auto_run.py --ab --serial).
+        # Load this checkout's client_control by path, not a plain import. Its sibling imports still go through
+        # sys.modules, so one process never drives two checkouts (auto_run.py --ab runs each variant in its own process).
         import importlib.util
         spec = importlib.util.spec_from_file_location(f"client_control_{abs(hash(str(self.checkout)))}",
                                                       self.checkout / "scripts" / "dev" / "client_control.py")

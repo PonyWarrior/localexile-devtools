@@ -177,20 +177,29 @@ def main():
         # every variant gets its own process: Robot imports client_control from its checkout, and one Python
         # process would reuse the first variant's copy for the next variant's checkout
         extra = [x for x in a[1:] if x not in ("--ab", "--serial")]
+        # UTF-8 both ways: a pipe would otherwise use the ANSI code page on Windows before Python 3.15 (OCR, game text)
         start = lambda v: subprocess.Popen([sys.executable, __file__, name, "--variant", v, *extra], cwd=HERE,
-                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+                                           errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         # serial: a checkout has one data folder and one robot session, so variants sharing it run one after another
         procs = {} if serial else {v: start(v) for v in variants}
         codes, results = [], []
-        for v in variants:
-            p = procs.get(v) or start(v)
-            res = []
-            for l in p.stdout:  # live for serial; parallel ones print as each is read
-                print(f"[{v}] {l.rstrip()}", flush=True)
-                if l.startswith("result:"):
-                    res.append(l.rstrip())
-            p.wait()
-            codes.append(p.returncode); results.append(f"{v} {res[-1][8:] if res else 'exit ' + str(p.returncode)}")
+        try:
+            for v in variants:
+                p = procs[v] = procs.get(v) or start(v)
+                res = []
+                for l in p.stdout:  # live for serial; parallel ones print as each is read
+                    print(f"[{v}] {l.rstrip()}", flush=True)
+                    if l.startswith("result:"):
+                        res.append(l.rstrip())
+                p.wait()
+                codes.append(p.returncode); results.append(f"{v} {res[-1][8:] if res else 'exit ' + str(p.returncode)}")
+        except KeyboardInterrupt:  # the children got the Ctrl+C too: keep their pipes open until their cleanup is done
+            for v, p in procs.items():
+                for l in p.stdout:
+                    print(f"[{v}] {l.rstrip()}", flush=True)
+                p.wait()
+            raise
         print("A/B:", " / ".join(results))
         sys.exit(max(codes))
     variant = a[a.index("--variant") + 1] if "--variant" in a else "on"
