@@ -173,23 +173,24 @@ def main():
         variants = ["on"] + list(getattr(sc, "VARIANTS", ["off"]))
         co = getattr(sc, "CHECKOUT", None)
         where = lambda v: str(co.get(v) if isinstance(co, dict) else co).lower()
-        if "--serial" in a or not getattr(sc, "PARALLEL", True) or len({where(v) for v in variants}) < len(variants):
-            # a checkout has one data folder and one robot session: variants sharing it run one after another
-            codes, results = [], []
-            for v in variants:
-                c, rep, _ = run(name, v, only, keep)
-                codes.append(c); results.append(f"{v} {rep['result']}")
-        else:  # each variant on its own checkout and port block, all at once
-            extra = [x for x in a[1:] if x not in ("--ab",)]
-            procs = {v: subprocess.Popen([sys.executable, __file__, name, "--variant", v, *extra], cwd=HERE,
-                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-                     for v in variants}
-            codes, results = [], []
-            for v, p in procs.items():
-                out = p.communicate()[0]
-                print("\n".join(f"[{v}] {l}" for l in out.splitlines()), flush=True)
-                res = [l for l in out.splitlines() if l.startswith("result:")]
-                codes.append(p.returncode); results.append(f"{v} {res[-1][8:] if res else 'exit ' + str(p.returncode)}")
+        serial = "--serial" in a or not getattr(sc, "PARALLEL", True) or len({where(v) for v in variants}) < len(variants)
+        # every variant gets its own process: Robot imports client_control from its checkout, and one Python
+        # process would reuse the first variant's copy for the next variant's checkout
+        extra = [x for x in a[1:] if x not in ("--ab", "--serial")]
+        start = lambda v: subprocess.Popen([sys.executable, __file__, name, "--variant", v, *extra], cwd=HERE,
+                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        # serial: a checkout has one data folder and one robot session, so variants sharing it run one after another
+        procs = {} if serial else {v: start(v) for v in variants}
+        codes, results = [], []
+        for v in variants:
+            p = procs.get(v) or start(v)
+            res = []
+            for l in p.stdout:  # live for serial; parallel ones print as each is read
+                print(f"[{v}] {l.rstrip()}", flush=True)
+                if l.startswith("result:"):
+                    res.append(l.rstrip())
+            p.wait()
+            codes.append(p.returncode); results.append(f"{v} {res[-1][8:] if res else 'exit ' + str(p.returncode)}")
         print("A/B:", " / ".join(results))
         sys.exit(max(codes))
     variant = a[a.index("--variant") + 1] if "--variant" in a else "on"
