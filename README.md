@@ -190,7 +190,8 @@ powershell -File worktree/remove.ps1 -Path <worktree> [-DeleteBranch]
 
 `new.ps1` makes `<root>\123-crash-on-login` (default root `<checkout>-worktrees` next to `[core] checkout`) on branch
 `fix/123-crash-on-login` from the latest `origin/main`, copies `Mods`, `data` (minus per-checkout state such as
-`data\clients` and `data\stack.json`) and `Config` without following junctions, and does not link or copy `Client`: take
+`data\clients` and `data\stack.json`) and `Config` without following junctions, links `Tools\ooz\node_modules` to the main checkout's (level generation needs
+ooz-wasm; run `npm install` in its `Tools\ooz` once), and does not link or copy `Client`: take
 an agent client with `client-lock.ps1 take -Checkout <worktree>`. `remove.ps1` refuses while something runs from the
 worktree or its `Client` is a locked agent client, stops its stack, unlinks every junction and symlink inside it, and
 only then removes it. Never remove a worktree with a plain `git worktree remove` or `Remove-Item -Recurse`: through a

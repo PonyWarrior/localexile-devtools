@@ -40,6 +40,12 @@ if (Test-Path (Join-Path $main 'Config')) {   # contents into Config\ (Config ma
     New-Item -ItemType Directory -Force (Join-Path $wt 'Config') | Out-Null
     Copy-Item (Join-Path $main 'Config\*') (Join-Path $wt 'Config') -Recurse -Force
 }
+# Tools\ooz\node_modules is untracked, but level generation and extract-data.ps1 need ooz-wasm from it: link the main
+# checkout's install (run `npm install` in its Tools\ooz once). remove.ps1 unlinks it before removing the worktree.
+$ooz = Join-Path $main 'Tools\ooz\node_modules'
+if ((Test-Path (Join-Path $wt 'Tools\ooz')) -and (Test-Path $ooz)) {
+    New-Item -ItemType Junction -Path (Join-Path $wt 'Tools\ooz\node_modules') -Target $ooz | Out-Null
+} elseif (Test-Path (Join-Path $wt 'Tools\ooz')) { Write-Warning "$ooz missing (cd Tools\ooz; npm install in $main), so the worktree has no ooz-wasm" }
 
 "worktree $wt on $branch"
 "start its stack: cd '$wt'; .\scripts\dev\live.ps1 -Agent   (own ports; stop with -Agent -Stop)"
