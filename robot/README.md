@@ -50,7 +50,9 @@ See the docstring at the top of `auto_run.py` and the two examples in `scenarios
 
 Rules that keep robot tests honest:
 
-- **Play like a human.** Act only through the client: keys (`r.key`), clicks (`r.click_ref(ref, offset=...)`, offsets from a located reference crop; `r.hover(x, y)` to move the pointer),
+- **Play like a human.** Act only through the client: keys (`r.key`), clicks (`r.click_ref(ref, offset=...)`, offsets from a located reference crop; `r.hover(x, y)` to move the pointer;
+  `r.ctrl_click_ref(...)` / `r._ctrl_click(x, y)` hold Ctrl over LECE `/input` to move items between inventory, stash,
+  trade or reward slots: needs a LECE build after 1.6.11, on 1.6.11 it arrives as a plain click),
   typed chat (`r.chat("/goto 1_1_town")`, GM commands a tester would type). `r.request(...)` / `r.rpc(...)` are for
   waiting and setup (`area:wait`, login), not for doing the thing under test.
 - **Pass only on screen evidence.** A check returns truthy only when the screenshot shows the result: `r.ocr(box=...)`

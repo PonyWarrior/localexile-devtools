@@ -111,6 +111,17 @@ r.key("I", hold=0)
 r.type("a\u00e9\U0001F600")
 r.hover(5, 6)
 r._click(7, 8, "right")
+n = len(seen)
+r._ctrl_click(9, 10)
+ctrl = [(b.get("kind"), b.get("code")) for p, b in seen[n:]]
+assert ctrl[0] == ("keydown", 0x11) and ctrl[-1] == ("keyup", 0x11) and ("mousedown", 1) in ctrl, ctrl
+r.lece = None  # the window backend cannot hold Ctrl for the game
+try:
+    r._ctrl_click(9, 10)
+    raise AssertionError("Ctrl+click without LECE must raise")
+except robot.RobotError:
+    pass
+r.lece = lece
 assert r.wait_state("in_game") and not r.wait_state("area", "x", timeout=0.01)
 paths = [(p, b.get("kind"), b.get("code")) for p, b in seen]
 assert ("/input", "keydown", 0x49) in paths and ("/input", "keyup", 0x49) in paths

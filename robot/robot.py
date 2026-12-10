@@ -38,7 +38,8 @@ u.SetProcessDPIAware()
 
 VK = {**{c: ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"},
       "Esc": 0x1B, "Enter": 0x0D, "Tab": 0x09, "Space": 0x20, "Backspace": 0x08,
-      **{f"F{i}": 0x6F + i for i in range(1, 13)}, "Left": 0x25, "Up": 0x26, "Right": 0x27, "Down": 0x28}
+      **{f"F{i}": 0x6F + i for i in range(1, 13)}, "Left": 0x25, "Up": 0x26, "Right": 0x27, "Down": 0x28,
+      "Ctrl": 0x11, "Shift": 0x10}
 
 
 class RobotError(Exception):
@@ -847,6 +848,30 @@ class Robot:
         time.sleep(0.08)
         u.PostMessageW(h, up, 0, lp)
         time.sleep(0.2)
+
+    def _ctrl_click(self, x, y, button="left"):
+        """Ctrl+click client (x, y), e.g. to move an item between inventory, stash, trade or reward slots.
+        Needs LECE with held modifiers on /input (a LECE build after 1.6.11): posted WM_KEYDOWN Ctrl does not
+        reach the game's modifier state, and on LECE 1.6.11 the click arrives as a plain click."""
+        self.own()
+        if not self.lece:
+            raise RobotError("Ctrl+click needs the LECE backend (posted Ctrl does not reach the game)")
+        self.lece.input("keydown", code=VK["Ctrl"])
+        try:
+            time.sleep(0.08)
+            self._click(x, y, button)
+        finally:
+            self.lece.input("keyup", code=VK["Ctrl"])
+            time.sleep(0.15)
+
+    def ctrl_click_ref(self, ref, offset=(0, 0), button="left", threshold=0.85, region=None):
+        """click_ref with Ctrl held."""
+        self.guard()
+        x, y, score = self.locate(ref, region=region)
+        if score < threshold:
+            raise RobotError(f"ref {ref} not on screen (best {score:.2f} at {x},{y})")
+        self._ctrl_click(x + offset[0], y + offset[1], button)
+        return x, y, score
 
     def click_ref(self, ref, offset=(0, 0), button="left", threshold=0.85, region=None):
         """Click the centre of a reference crop found on screen. There is no click on raw coordinates:
