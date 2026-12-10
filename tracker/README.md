@@ -41,7 +41,9 @@ powershell -ExecutionPolicy Bypass -File tracker/sync.ps1
   that is `[tracker] extra_repos`). When it returns `send`, the
   prompt goes to your agent session, which can read the items and draft replies. To also forward `sync.ps1` alerts,
   run `sync.ps1` in a second automation and pass its name as `args.syncAutomation`. To change the code later without
-  losing state, pass the old state as `args.seed` (it is used only if it has `.items`).
+  losing state, pass the old state as `args.seed` (it is used only if it has `.items`). OpenCode stops a Code Mode run
+  at 30 s and then saves no state, so a run checks items for at most `args.budgetMs` (default 18000 ms) and leaves the
+  rest for the next run (it reports how many it deferred). `node tracker/test_watch.mjs` checks this offline.
 - **Pass a token.** Without one the watcher uses the unauthenticated GitHub API, 60 requests per hour per IP; with a
   few dozen tracked items that runs out, every run fails with `403 API rate limit exceeded`, and since a failed run
   saves no state the next run starts from the same point and fails again: it never recovers by itself. Add the output

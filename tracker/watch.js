@@ -4,7 +4,8 @@
 // input.args: { user: "<your GitHub login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile",
 //               extraRepos: ["owner/repo", ...] (optional: repos outside the org, e.g. a mod repo where you have a PR),
 //               syncAutomation: "<name of the automation running tracker/sync.ps1>" (optional), seed: <old state> (optional),
-//               token: "<GitHub token>" (optional but recommended, e.g. the output of `gh auth token`) }
+//               token: "<GitHub token>" (optional but recommended, e.g. the output of `gh auth token`),
+//               budgetMs: 18000 (optional: time budget per run, see below) }
 // Without args.token the GitHub API allows 60 core requests/hour per IP; with it, 5000/hour. Only changed items cost
 // extra calls, but a few dozen tracked items can still exhaust 60/hour, and a failed run saves no state (see README).
 const args = (input && input.args) || {};
@@ -23,9 +24,13 @@ const get = async (p) => {
 const short = (s) => (s || "").replace(/\s+/g, " ").slice(0, 300);
 
 const EXTRA = args.extraRepos || [];
+// OpenCode kills a Code Mode run at 30 s and then saves no state, so the same work repeats and times out forever.
+// Past the budget, leave the remaining items unchanged (their old state stays) for the next run to check.
+const BUDGET = args.budgetMs || 18000, t0 = Date.now(); let deferred = 0;
 const search = await get(`/search/issues?q=${encodeURIComponent(`org:${ORG} ${EXTRA.map(r => `repo:${r} `).join("")}involves:${ME}`)}&per_page=100`);
 const events = [];
 for (const it of search.items) {
+  if (Date.now() - t0 > BUDGET) { deferred++; continue; }
   const REPO = it.repository_url.split("/repos/")[1], n = it.number, isPr = !!it.pull_request;
   // Main-repo items are keyed by bare number; other repos by "owner/repo#n".
   const key = REPO === MAIN ? String(n) : `${REPO}#${n}`, ref = REPO === MAIN ? `#${n}` : `${REPO}#${n}`, prev = st.items[key];
@@ -71,6 +76,7 @@ for (const it of search.items) {
     events.push(`${ref} ${isPr ? "PR" : "issue"} "${it.title}" (${it.html_url}): now tracked (${it.state})${existing.map(l => `\n  - ${l}`).join("")}`);
   }
 }
+if (deferred) events.push(`(${deferred} tracked items not checked this run; the next run continues)`);
 // Optional: forward upstream-sync alerts from the automation running tracker/sync.ps1; it re-emits them for an hour, dedup here.
 if (args.syncAutomation && typeof tools !== "undefined" && tools && tools.automation) {
   const sync = (await tools.automation.list()).automations.find(a => a.name === args.syncAutomation);
