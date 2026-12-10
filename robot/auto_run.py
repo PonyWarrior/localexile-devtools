@@ -182,8 +182,8 @@ def main():
                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
                                            errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         # serial: a checkout has one data folder and one robot session, so variants sharing it run one after another
-        procs = {} if serial else {v: start(v) for v in variants}
         sys.stdout.reconfigure(errors="replace")  # the children's lines may hold text the parent's code page lacks
+        procs = {} if serial else {v: start(v) for v in variants}
         codes, results = [], []
         try:
             for v in variants:
@@ -198,7 +198,10 @@ def main():
         except BaseException:  # Ctrl+C reached the children too: keep their pipes open until their cleanup is done
             for v, p in procs.items():
                 for l in p.stdout:
-                    print(f"[{v}] {l.rstrip()}", flush=True)
+                    try:
+                        print(f"[{v}] {l.rstrip()}", flush=True)
+                    except OSError:  # our own stdout may be what failed: keep draining regardless
+                        pass
                 p.wait()
             raise
         print("A/B:", " / ".join(results))
