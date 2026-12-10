@@ -9,12 +9,14 @@ const watch = new (async () => {}).constructor("input", "tools", body);
 const item = (n, updated) => ({ repository_url: "https://api.github.com/repos/LocalExile/LocalExile", number: n, title: `t${n}`,
   html_url: `u${n}`, updated_at: updated, state: "open", labels: [], assignees: [], comments: 0 });
 // A fake clock: each call advances it by its delay, so the test does not depend on timer resolution.
-let searchDelay = 0, callDelay = 0, now = 0;
+let searchDelay = 0, callDelay = 0, now = 0, found = () => [item(1, "b"), item(2, "b")], urls = [];
 Date.now = () => now;
 globalThis.fetch = async (url) => {
   const search = url.includes("/search/issues");
   now += search ? searchDelay : callDelay;
-  const body = search ? { items: [item(1, "b"), item(2, "b")] } : [];
+  urls.push(url);
+  const body = search ? { items: found() } : url.endsWith("/pulls/5") ? { merged: false, head: { sha: "abcdef0" }, mergeable_state: "clean" }
+    : url.includes("/check-runs") ? { check_runs: [] } : url.includes("/actions/runs") ? { workflow_runs: [] } : [];
   return { ok: true, json: async () => body };
 };
 const old = { updated: "a", state: "open", labels: "", assignees: "", checks: "", merged: false };
@@ -58,4 +60,27 @@ out = await run(out.state);
 assert.equal(out.send, undefined);
 assert.equal(out.state.items[1].updated, "b");
 assert.deepEqual(out.state.quiet, []);
+
+// A backlog of several runs: 4 items that change every run, 1 fits per run. Every item is checked within 4 runs.
+let stamp = 0;
+found = () => [1, 2, 3, 4].map(n => item(n, `s${stamp}`));
+callDelay = 30;
+let state = { runs: 1, items: Object.fromEntries([1, 2, 3, 4].map(n => [n, { ...old }])) };
+const checked = new Set();
+for (let r = 0; r < 4; r++) {
+  stamp++;
+  const before = structuredClone(state.items);
+  state = (await run(state, 25)).state;
+  for (const n of [1, 2, 3, 4]) if (state.items[n].updated !== before[n].updated) checked.add(n);
+}
+assert.deepEqual([...checked].sort(), [1, 2, 3, 4]);
+
+// A deferred open PR has its CI polled when reached, even on a run that polls no other PR (runs odd).
+const pr = { ...item(5, "p"), pull_request: { merged_at: null } };
+found = () => [pr]; callDelay = 0; urls = [];
+await run({ runs: 1, deferred: ["5"], items: { 5: { ...old, updated: "p" } } });
+assert.ok(urls.some(u => u.includes("/check-runs")));
+urls = [];
+await run({ runs: 1, items: { 5: { ...old, updated: "p" } } });
+assert.ok(!urls.some(u => u.includes("/check-runs")));
 console.log("test_watch: ok");

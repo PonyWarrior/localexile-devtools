@@ -1,4 +1,5 @@
-# Remove a worktree safely: stop its stack, unlink EVERY junction/symlink inside it FIRST (Client, Mods\..., data\clients\..., Tools\ooz\node_modules),
+# Remove a worktree safely: stop its stack, unlink EVERY junction/symlink inside it FIRST (Client, Mods\..., data\clients\...,
+# Tools\ooz\node_modules),
 # then remove the worktree. A plain `git worktree remove` or Remove-Item -Recurse can delete through a junction, i.e.
 # delete the game client it points at.
 #   remove.ps1 -Path <worktree> [-DeleteBranch] [-Force]

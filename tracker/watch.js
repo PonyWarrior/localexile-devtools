@@ -26,15 +26,16 @@ const short = (s) => (s || "").replace(/\s+/g, " ").slice(0, 300);
 const EXTRA = args.extraRepos || [];
 // Observed with OpenCode's automation runner (2026-12): a Code Mode run is stopped at 30 s and then saves no state, so
 // the same work repeats and times out forever. Past the budget, leave the remaining items unchanged (their old state
-// stays) and check them first next run. The budget is checked between items only; one item makes up to 6 calls, which
-// the 12 s of headroom covers. run-watch.mjs (no such limit) passes Infinity.
+// stays) and check them first next run, in the order they were left (so a backlog of several runs rotates through
+// every item). The budget is checked between items only; one item makes up to 6 calls, which the 12 s of headroom
+// covers. run-watch.mjs (no such limit) passes Infinity.
 const BUDGET = args.budgetMs ?? 18000, t0 = Date.now(), late = [];
-const due = new Set(st.deferred || []), quiet = new Set(st.quiet || []);
+const due = new Map((st.deferred || []).map((k, i) => [k, i])), quiet = new Set(st.quiet || []);
 // Main-repo items are keyed by bare number; other repos by "owner/repo#n".
 const repoOf = it => it.repository_url.split("/repos/")[1], keyOf = it => repoOf(it) === MAIN ? String(it.number) : `${repoOf(it)}#${it.number}`;
 const search = await get(`/search/issues?q=${encodeURIComponent(`org:${ORG} ${EXTRA.map(r => `repo:${r} `).join("")}involves:${ME}`)}&per_page=100`);
 const events = [];
-for (const it of [...search.items.filter(i => due.has(keyOf(i))), ...search.items.filter(i => !due.has(keyOf(i)))]) {
+for (const it of [...search.items].sort((a, b) => (due.get(keyOf(a)) ?? due.size) - (due.get(keyOf(b)) ?? due.size))) {
   const REPO = repoOf(it), n = it.number, isPr = !!it.pull_request, key = keyOf(it);
   if (Date.now() - t0 > BUDGET) { late.push(key); continue; }
   const ref = REPO === MAIN ? `#${n}` : `${REPO}#${n}`, prev = st.items[key];
@@ -56,7 +57,8 @@ for (const it of [...search.items.filter(i => due.has(keyOf(i))), ...search.item
     if (!lines.length) lines.push("updated (no new comments from others; check timeline)");
   }
   // CI status does not bump updated_at, so poll checks for open PRs: every other run (3 calls per PR against
-  // the 60/h unauthenticated limit), and at once when the PR changed, is new or was deferred (it missed its turn).
+  // the 60/h unauthenticated limit), and at once when the PR changed or is new. A deferred PR is always polled when
+  // reached (it may have missed its turn; a few calls more, which is simpler than tracking which turn it missed).
   if (isPr && it.state === "open" && (!prev || prev.updated !== cur.updated || runs % 2 === 0 || due.has(key))) {
     const pr = await get(`/repos/${REPO}/pulls/${n}`);
     cur.merged = pr.merged;

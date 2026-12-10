@@ -46,7 +46,9 @@ if (Test-Path (Join-Path $main 'Config')) {   # contents into Config\ (Config ma
 $ooz = Join-Path $main 'Tools\ooz\node_modules'
 if ((Test-Path (Join-Path $wt 'Tools\ooz')) -and (Test-Path $ooz)) {
     New-Item -ItemType Junction -Path (Join-Path $wt 'Tools\ooz\node_modules') -Target $ooz | Out-Null
-} elseif (Test-Path (Join-Path $wt 'Tools\ooz')) { Write-Warning "$ooz missing (run npm install in $main\Tools\ooz), so the worktree has no ooz-wasm" }
+} elseif (Test-Path (Join-Path $wt 'Tools\ooz')) {
+    Write-Warning "$ooz missing (run npm install in $main\Tools\ooz), so the worktree has no ooz-wasm"
+}
 
 "worktree $wt on $branch"
 "start its stack: cd '$wt'; .\scripts\dev\live.ps1 -Agent   (own ports; stop with -Agent -Stop)"
