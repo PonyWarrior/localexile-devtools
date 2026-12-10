@@ -183,6 +183,7 @@ def main():
                                            errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         # serial: a checkout has one data folder and one robot session, so variants sharing it run one after another
         procs = {} if serial else {v: start(v) for v in variants}
+        sys.stdout.reconfigure(errors="replace")  # the children's lines may hold text the parent's code page lacks
         codes, results = [], []
         try:
             for v in variants:
@@ -194,7 +195,7 @@ def main():
                         res.append(l.rstrip())
                 p.wait()
                 codes.append(p.returncode); results.append(f"{v} {res[-1][8:] if res else 'exit ' + str(p.returncode)}")
-        except KeyboardInterrupt:  # the children got the Ctrl+C too: keep their pipes open until their cleanup is done
+        except BaseException:  # Ctrl+C reached the children too: keep their pipes open until their cleanup is done
             for v, p in procs.items():
                 for l in p.stdout:
                     print(f"[{v}] {l.rstrip()}", flush=True)
