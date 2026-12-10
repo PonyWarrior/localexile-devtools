@@ -1,7 +1,6 @@
-# Remove a worktree safely: stop its stack, unlink EVERY junction/symlink inside it FIRST (Client, Mods\..., data\clients\...,
-# Tools\ooz\node_modules),
-# then remove the worktree. A plain `git worktree remove` or Remove-Item -Recurse can delete through a junction, i.e.
-# delete the game client it points at.
+# Remove a worktree safely: stop its stack, unlink EVERY junction/symlink inside it FIRST (Client,
+# Mods\..., data\clients\..., Tools\ooz\node_modules), then remove the worktree. A plain `git worktree remove` or
+# Remove-Item -Recurse can delete through a junction, i.e. delete the game client it points at.
 #   remove.ps1 -Path <worktree> [-DeleteBranch] [-Force]
 # Refuses (unless -Force) while the worktree's Client is an agent client someone holds a client-lock.ps1 lock on, or
 # while anything runs from the worktree (its live.ps1 -Stop would stop another agent's robot).

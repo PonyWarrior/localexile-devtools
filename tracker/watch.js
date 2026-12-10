@@ -99,5 +99,5 @@ if (args.syncAutomation && typeof tools !== "undefined" && tools && tools.automa
   }
 }
 if (!events.length) return { state: st };  // a deferral alone does not wake the session
-if (late.length) events.push(`(${late.length} items not checked this run; the next run checks them first)`);
+if (late.length) events.push(`(${late.length} ${late.length === 1 ? "item" : "items"} not checked this run; the next run checks them first)`);
 return { state: st, send: { prompt: `[issue tracker] Changes on tracked ${ORG} items:\n${events.join("\n")}\n\nReview each (gh issue view / gh pr view --comments), respond or act per the project's CONTRIBUTING.md, and update the related work.` } };

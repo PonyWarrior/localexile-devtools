@@ -20,8 +20,10 @@ these tools don't handle yet.
   node robot/test_client_control.cjs <your LocalExile checkout>
   python stacks/monitor.py --self-check
   node --check tracker/run-watch.mjs
+  node tracker/test_watch.mjs
   ```
-  (`tracker/watch.js` is a function body run by the OpenCode automation, so `node --check` cannot check it alone.)
+  (`tracker/watch.js` is a function body run by the OpenCode automation, so `node --check` cannot check it alone;
+  `test_watch.mjs` runs it offline.)
   and, if you changed robot or monitor behaviour, run a scenario and the monitor against a real stack and say so in
   the PR.
 - Python 3.11+ standard library plus the packages in `requirements.txt`; don't add dependencies for a few lines.

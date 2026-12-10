@@ -44,7 +44,7 @@ callDelay = 60;
 out = await run(seed, 25);
 assert.equal(out.state.items[1].updated, "b");
 assert.equal(out.state.items[2].updated, "a");
-assert.match(out.send.prompt, /#1 issue[\s\S]*1 items not checked this run/);
+assert.match(out.send.prompt, /#1 issue[\s\S]*1 item not checked this run/);
 // The next run checks the deferred #2 first and reports its change.
 out = await run(out.state, 25);
 assert.equal(out.state.items[2].updated, "b");
