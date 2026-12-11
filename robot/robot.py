@@ -702,10 +702,13 @@ class Robot:
             raise RobotError(f"{req} -> {str(r)[:400]}")
         return r.get("result")
 
-    def chat(self, text):
+    def chat(self, text, wait=None):
+        """Send a chat line; a slash command then waits `wait` s (client_control default 1.5) for its reply
+        lines. Repeated commands whose replies don't matter (e.g. /kill every second) pass wait=0: the reply
+        wait otherwise sets the cadence."""
         # Always client_control, never LECE POST /cmd: with the overlay mod loaded /cmd runs the line over its bridge,
         # so the reply never reaches chat and a step proven by OCR of chat would break (setup_cmd is for setup).
-        return self.request({"command": "command", "text": text})
+        return self.request({"command": "command", "text": text, **({} if wait is None else {"wait": wait})})
 
     def rpc(self, op, **kw):
         """Raw client_control rpc (e.g. "chat" with C->S bytes); scenarios use this, never r.control directly."""

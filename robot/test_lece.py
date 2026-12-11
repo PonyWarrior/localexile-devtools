@@ -161,6 +161,11 @@ try:
 except robot.RobotError as e:
     assert TOKEN not in str(e) and "wrong" not in str(e), e
 
+r.request = lambda req: req  # chat's reply wait: default left to client_control, wait=0 passed through
+assert robot.Robot.chat(r, "/x") == {"command": "command", "text": "/x"}
+assert robot.Robot.chat(r, "/x", wait=0)["wait"] == 0
+del r.request
+
 # ---- optional overlay mod adapter ----
 robot.BACKEND = "auto"
 r.lece, r.chat = lece, lambda t: {"chat": t}
