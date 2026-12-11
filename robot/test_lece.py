@@ -166,6 +166,40 @@ assert robot.Robot.chat(r, "/x") == {"command": "command", "text": "/x"}
 assert robot.Robot.chat(r, "/x", wait=0)["wait"] == 0
 del r.request
 
+class _Busy:  # patient_rpc: a command cancelled for want of a client frame is re-sent; other errors are not
+    def __init__(self, fails, msg="Error: No client frame within 5 seconds; command cancelled"):
+        self.fails, self.msg, self.calls = fails, msg, 0
+
+    def rpc(self, op, **kw):
+        self.calls += 1
+        if self.fails:
+            self.fails -= 1
+            raise RuntimeError(self.msg)
+        return {"op": op}
+
+
+c = robot.patient_rpc(_Busy(2), print)
+assert c.rpc("status") == {"op": "status"} and c.calls == 3 and c.no_frame_retries == 2
+c = robot.patient_rpc(_Busy(1, "Chat requires an active area"), print)
+try:
+    c.rpc("chat")
+    raise AssertionError("other errors must raise at once")
+except RuntimeError:
+    assert c.calls == 1
+
+
+def _dead():
+    raise robot.Crash("client pid 1 is gone")
+
+
+c = robot.patient_rpc(_Busy(5), print, _dead)
+try:
+    c.rpc("status")
+    raise AssertionError("a dead client must raise Crash")
+except robot.Crash:
+    assert c.calls == 1
+
+
 # ---- optional overlay mod adapter ----
 robot.BACKEND = "auto"
 r.lece, r.chat = lece, lambda t: {"chat": t}

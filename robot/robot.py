@@ -236,6 +236,35 @@ def capped_config(src, fps, out):
     return Path(out)
 
 
+NO_FRAME = "No client frame within"
+
+
+def patient_rpc(control, log, alive=None, limit=90.0):
+    """client-control.js runs each command in the client's next main-loop frame and cancels it, unexecuted, when no
+    frame comes within 5 s. Large area loads block the main loop longer than that, so area:wait / tp / character:play
+    right after a /goto failed at random (about 1.4 % of runs). The command never ran, so it is re-sent until a frame
+    comes or `limit` s pass; any other error is raised at once. `alive` (Robot.check_alive) runs before each re-send,
+    so a client that died while loading fails as a crash, not after `limit`."""
+    send = control.rpc
+
+    def rpc(op, **kw):
+        t0, n = time.monotonic(), 0
+        while True:
+            try:
+                return send(op, **kw)
+            except Exception as e:  # frida.core.RPCException
+                if NO_FRAME not in str(e) or time.monotonic() - t0 > limit:
+                    raise
+                if alive:
+                    alive()
+                n += 1
+                control.no_frame_retries += 1
+                if n == 1:
+                    log(f"client busy (no frame within 5 s) on rpc {op}: re-sending until a frame comes")
+    control.rpc, control.no_frame_retries = rpc, 0
+    return control
+
+
 class Robot:
     def __init__(self, checkout=DEFAULT_CHECKOUT, run_dir=None, log=print, owner=None):
         self.checkout = Path(devtools_config.need(checkout, "[core] checkout (or [robot] checkout / env ROBOT_CHECKOUT)"))
@@ -383,6 +412,8 @@ class Robot:
             raise RobotError("game:open failed: " + str(res)[:600] + hint)
         self.pid = res["result"]["pid"]
         self.control = self.cc.ClientControl(SESSION).__enter__()
+        if os.environ.get("ROBOT_NOFRAME_RETRY") != "0":  # "0": the old fail-at-once behaviour (A/B)
+            patient_rpc(self.control, self.log, self.check_alive)
         for _ in range(20):
             self.sink()
             time.sleep(0.5)
