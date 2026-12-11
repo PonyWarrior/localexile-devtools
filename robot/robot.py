@@ -898,6 +898,31 @@ class Robot:
             self.lece.input("keyup", code=VK["Ctrl"])
             time.sleep(0.15)
 
+    def track_entities(self, prefix, seconds, start=None):
+        """Poll LECE GET /entities?prefix=&limit=4096 as fast as it answers for `seconds`, e.g. prefix
+        "Metadata/Projectiles/" right after a cast. Returns {id: {"path", "kind", "cells": [(t, gridX, gridY), ...]}}
+        for every matching entity seen (t from `start`, default now); "cells"[-1] is where a projectile was last seen,
+        i.e. where it ended. Entities already there before the call are included. The prefix is case-sensitive.
+        Needs a LECE build with the /entities filter (LocalExile-ClientExtender PR #57); an older LECE ignores
+        `prefix` and returns other entities, which raises RobotError instead of returning a wrong answer."""
+        import urllib.parse
+        self.own()
+        if not self.lece:
+            raise RobotError("track_entities needs the LECE backend")
+        t0 = start or time.time()
+        path = "/entities?limit=4096&prefix=" + urllib.parse.quote(prefix, safe="")
+        seen = {}
+        while time.time() - t0 < seconds:
+            r = self.lece.call(path, timeout=5)
+            if "status" in r:
+                raise RobotError(f"LECE {path} -> {r}")
+            for e in r.get("entities", []):
+                if not e["path"].startswith(prefix):
+                    raise RobotError(f"LECE ignored prefix {prefix!r} (got {e['path']}): needs the /entities filter")
+                seen.setdefault(e["id"], {"path": e["path"], "kind": e["kind"], "cells": []})["cells"].append(
+                    (round(time.time() - t0, 2), e["gridX"], e["gridY"]))
+        return seen
+
     def ctrl_click_ref(self, ref, offset=(0, 0), button="left", threshold=0.85, region=None):
         """click_ref with Ctrl held."""
         self.guard()

@@ -42,6 +42,14 @@ class H(BaseHTTPRequestHandler):
             return
         if self.path == "/health":
             self.reply(200, {"ok": True, "sdkVersion": "1.5.0", "overlayVisible": MOD["visible"]})
+        elif self.path.startswith("/entities"):
+            MOD["entities"], MOD["polls"] = self.path, MOD.get("polls", 0) + 1
+            if "prefix=" not in self.path:
+                return self.reply(400, {"error": "invalid_prefix"})
+            ents = [{"id": 7, "path": "Metadata/Projectiles/Fireball", "kind": "ClientOnly", "gridX": MOD["polls"], "gridY": 4}]
+            if "prefix=Metadata%2FProjectiles%2F" not in self.path:  # an old LECE: prefix ignored
+                ents.append({"id": 8, "path": "Metadata/Characters/Int/Int", "kind": "Player", "gridX": 1, "gridY": 1})
+            self.reply(200, {"count": len(ents), "entities": ents})
         elif self.path in ("/results", "/drift", "/packets"):
             if not MOD["on"]:
                 return self.reply(200, {"available": False, "action": self.path[1:], "reason": "mod_action_not_registered"})
@@ -115,6 +123,14 @@ n = len(seen)
 r._ctrl_click(9, 10)
 ctrl = [(b.get("kind"), b.get("code")) for p, b in seen[n:]]
 assert ctrl[0] == ("keydown", 0x11) and ctrl[-1] == ("keyup", 0x11) and ("mousedown", 1) in ctrl, ctrl
+got = r.track_entities("Metadata/Projectiles/", 0.2)
+assert got[7]["path"].endswith("/Fireball") and got[7]["cells"][-1][1:] == (MOD["polls"], 4) and len(got[7]["cells"]) > 1, got
+assert MOD["entities"] == "/entities?limit=4096&prefix=Metadata%2FProjectiles%2F", MOD["entities"]
+try:
+    r.track_entities("Metadata/Monsters/", 0.2)
+    raise AssertionError("an ignored prefix must raise")
+except robot.RobotError:
+    pass
 r.lece = None  # the window backend cannot hold Ctrl for the game
 try:
     r._ctrl_click(9, 10)
