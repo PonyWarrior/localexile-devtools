@@ -27,6 +27,9 @@ node tracker/run-watch.mjs
 powershell -ExecutionPolicy Bypass -File tracker/sync.ps1
 ```
 
+Keep `sync-alerts.py` beside `sync.ps1`. It reads the upstream commit range once for all branches.
+If the scan fails, the next run retries from the previous checkpoint.
+
 `sync.ps1` assumes the core checkout's `origin` remote is the main repo and links branches to issues by name
 (`<type>/<issue>-<slug>`, e.g. `fix/123-crash`).
 

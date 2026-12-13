@@ -37,24 +37,12 @@ $commits = if ($range) { @(git rev-list --reverse $range) } else { @() }
 $out = @("sync $(Get-Date -Format s) upstream $($upstream.Substring(0,9)) new=$($commits.Count)") + $out
 
 if ($commits.Count) {
-  $branches = @(git for-each-ref --format='%(refname:short)' refs/heads | Where-Object { $_ -ne 'main' })
-  foreach ($b in $branches) {
-    $base = (git merge-base $b origin/main).Trim()
-    $mine = @(git diff --name-only $base $b)
-    if ($checkouts.ContainsKey($b)) { $mine += @(git -C $checkouts[$b] diff --name-only HEAD) + @(git -C $checkouts[$b] ls-files --others --exclude-standard) }
-    $mine = $mine | Where-Object { $_ } | Sort-Object -Unique
-    $issue = if ($b -match '^\w+/(\d+)-') { $Matches[1] } else { $null }
-    foreach ($c in $commits) {
-      $subject = (git log -1 --format='%h %s (%an)' $c).Trim()
-      $body = git log -1 --format='%B' $c | Out-String
-      $files = @(git diff-tree --no-commit-id --name-only -r $c)
-      $overlap = @($files | Where-Object { $mine -contains $_ })
-      $why = @()
-      if ($overlap.Count) { $why += "touches $($overlap -join ', ')" }
-      if ($issue -and $body -match "#$issue\b") { $why += "mentions #$issue" }
-      if ($why.Count) { $out += "ALERT branch $b`: upstream $subject $($why -join '; ')" }
-    }
-  }
+  $previous = [Console]::OutputEncoding
+  try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $out += @(& $py -I (Join-Path $PSScriptRoot 'sync-alerts.py') $last $upstream)
+    if ($LASTEXITCODE) { throw 'Overlap scan failed; keeping the previous sync checkpoint.' }
+  } finally { [Console]::OutputEncoding = $previous }
 }
 # Re-emit alerts for an hour so a watcher on another schedule (watch.js) cannot miss one between its runs; it dedups.
 $alerts = @($out | Where-Object { $_ -like 'ALERT*' } | ForEach-Object { @{ line = $_; at = $now.ToString('o') } })
