@@ -1,216 +1,192 @@
 # LocalExile devtools
 
-Testing and monitoring tools for [LocalExile](https://github.com/LocalExile/LocalExile) contributors:
+Use these tools to find [LocalExile](https://github.com/LocalExile/LocalExile) issues, test changes
+in a real game client, monitor local servers and review a PR before pushing.
 
-- **Robot tester** (`robot/`): starts a stack from your checkout, drives a real, drawn game client in the background
-  (it never takes your focus, mouse or keyboard), plays a scenario like a player would, checks the screen with OCR and
-  writes a report with screenshots. Runs a scenario with your change on and off to prove the test sees it.
-- **Stack monitor** (`stacks/`): a local web page showing every LocalExile stack on the machine (your checkout and its
-  worktrees): port blocks, which servers answer, CPU/RAM/GPU per process, live client screenshots and FPS. Plus a load
-  test that finds how many stacks your machine can run.
-- **Tracker starter kit** (`tracker/`): an unassigned-issue shortlist, a watcher that reports new comments, reviews and
-  CI results on your issues and PRs, and an upstream sync that warns when new commits touch your work branches.
-- **[Contributor practices](AGENTS.md)** and a **[PR review guide](review/AGENTS.md)** for Core, ClientExtender
-  and Mods. Use the guide before each push and after maintainers change your PR.
+[Setup](#setup) | [Robot tests](#robot-tests) | [Worktrees](#worktrees) | [Stack monitor](#stack-monitor) | [GitHub tracker](#github-tracker) | [PR review](#pr-review) | [Diagnostics](#diagnostics)
 
-Works out of the box with one game client. Running several agents with their own client copies is optional (see
-[Multi-client mode](#multi-client-mode-optional)).
+## Setup
 
-## Requirements
+Use PowerShell with Git and Python 3.11+. After cloning, run commands from the devtools root.
+For game tests, use Windows 10/11 and a working LocalExile checkout with `scripts/dev/live.ps1`,
+a local test account and a character. The GitHub tracker can run without a game client.
 
-- Windows 10/11 and a working LocalExile checkout that starts with `scripts\dev\live.ps1` (see the core repo's
-  `CONTRIBUTING.md` and `Agents/GettingStarted.md`), with a local account and character. The example scenarios use
-  dev chat commands such as `/goto`, which come from the `gm-commands` mod of
-  [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods): install it under your checkout's `Mods/`.
-- Python 3.11+ and `pip install -r requirements.txt` (numpy, Pillow, psutil, frida). `frida` lets the robot type into
-  the background client (`robot/fakefocus.py`); the core repo's `client_control.py` uses it too. Frida leaves a
-  ~60 MB `%TEMP%\frida-<hash>` folder per attach; the robot deletes unused ones older than 30 minutes before each attach.
-- Windows OCR for screen checks: built in, used through Windows PowerShell 5.1 (`powershell.exe`, not `pwsh`). It reads
-  English by default and needs the English OCR language, which an English Windows has. Check in an elevated
-  PowerShell with `Get-WindowsCapability -Online -Name Language.OCR*`; add it with
-  `Add-WindowsCapability -Online -Name 'Language.OCR~~~en-US~0.0.1.0'`.
-- Optional: `scipy` (only if your scenarios use `scipy.ndimage`), Node.js 18+ (tracker watcher), the GitHub CLI `gh`
-  (tracker shortlist and fork sync), [PresentMon](https://github.com/GameTechDev/PresentMon) (FPS in the monitor and
-  the load test's FPS floor), `nvidia-smi` (machine GPU/VRAM totals; per-process GPU memory works on any vendor).
-
-## Quick start (one client)
-
-```
+```powershell
 git clone https://github.com/PonyWarrior/localexile-devtools
 cd localexile-devtools
-pip install -r requirements.txt
-copy devtools.example.toml devtools.toml
+python -m pip install -r requirements.txt
+Copy-Item devtools.example.toml devtools.toml
 ```
 
-Edit `devtools.toml`: set `[core] checkout` to your LocalExile checkout and `[game] account` / `character`; put the
-password in the `LOCALEXILE_PASSWORD` environment variable (or `[game] password`). Then:
+### Configuration
 
-```
-python devtools_config.py --check         # settings, checkout, client and account look right
-python robot/robot.py self-test           # image matching and config helpers work (starts nothing)
-python robot/auto_run.py inventory_ocr    # starts a stack + background client, runs the example, stops them
-```
+Edit the existing entries in your private `devtools.toml`. The [example](devtools.example.toml)
+lists every setting. For game tests, set `[core] checkout` to the LocalExile folder, fill in
+`[game] account` and `character`, and set the `LOCALEXILE_PASSWORD` environment variable.
 
-With [LocalExile-ClientExtender](https://github.com/LocalExile/LocalExile-ClientExtender) 1.5+ installed in the client,
-the robot takes screenshots and sends input through LECE's local control plane (`[robot] backend = auto`, the
-default; it falls back to window messages without it). See [robot/README.md](robot/README.md#backends). If the
-optional [overlay mod](https://github.com/LocalExile/LocalExile-Mods/tree/main/mods/overlay) is loaded too, the robot
-detects it and can use it for setup commands and failure diagnostics, and the monitor shows its drift and tick
-numbers; see [robot/README.md](robot/README.md#optional-overlay-mod). Nothing needs it. Both backends, the fallback
-and the overlay mod's detection were tested on a live client with LECE 1.4.1, 1.5.0 and 1.6.0 (what was and was not: the
-robot README).
-
-The robot starts its own servers on a free port block (`live.ps1 -Agent`) and its own client session (`robot`), stops exactly what it started, and puts `data\stack.json` back when it stops. It refuses to start
-while a stack already runs in that checkout, so stop your own stack first, or point `[robot] checkout` at a `git worktree`
-of your checkout to keep playing on the default ports meanwhile. It uses the same game client folder either way: don't
-play while a robot runs. Reports land in `robot/runs/`.
-
-## Writing a scenario
-
-A scenario is a Python file in `robot/scenarios/` with a list of `STEPS`; each step does something (`do`) and checks the
-screen until it passes or times out (`check`). Two examples ship with the repo; `robot/auto_run.py` documents every hook.
-
-```python
-from robot import has_text
-
-def setup(r, v):
-    r.chat("/goto 1_1_town")
-    r.request({"command": "area:wait", "area": "1_1_town"})
-
-STEPS = [
-    dict(name="I opens the inventory", do=lambda r, v: r.key("I"),
-         check=lambda r, v: has_text(r.ocr(), "INVENTORY"), timeout=10, shot=True),
-    dict(name="Esc closes it", do=lambda r, v: r.key("Esc"),
-         check=lambda r, v: not has_text(r.ocr(), "INVENTORY"), timeout=10, shot=True),
-]
+```powershell
+python devtools_config.py --check
+python robot/robot.py self-test
 ```
 
-Two rules make robot results worth trusting:
+These check the setup and image matching without launching the game.
+Use `python devtools_config.py --json` to inspect resolved settings with the password masked.
+Set `LOCALEXILE_DEVTOOLS_CONFIG` to use another settings file.
 
-1. **Play like a human.** Do things through the client as a player or tester would: keys, clicks on located UI,
-   chat and GM commands typed into the chat box. Use control requests only to wait (`area:wait`) and to log in.
-2. **Pass only on screen evidence.** A check passes when the screenshot shows the result: OCR text (`r.ocr(box=...)`),
-   a match of a reference crop (`r.locate`), or a change in a small static region (`r.changed`). Logs help explain a
-   failure, but a step that passes on a log line proves nothing a player would see.
+## Robot tests
 
-Then run it with the change on and off (`--ab`, steps marked `expect_off=False` must fail when off). Details, gotchas
-and how the background input works: [robot/README.md](robot/README.md).
+The robot starts local servers and a background client, signs in, runs the test and stops what it
+started. **Stop any stack in that checkout first. Never play on the same client copy during a run.**
+Use disposable saves. For multiple clients, [reserve a copy first](#multi-client-mode-optional).
 
-## Stack monitor
+### Inventory screen check
 
-```
-python stacks/monitor.py            # or stacks\monitor.cmd [port]; port from [monitor] port (default 8765)
-```
+Run `python robot/auto_run.py inventory_ocr` for a first live test. It opens and closes the
+inventory and checks the title on screen. This requires Windows PowerShell 5.1 and English Windows OCR.
+Look in `robot/runs/` for the screenshots, `report.json` and `run.log`.
 
-Open <http://127.0.0.1:8765/>. It finds your checkout, all its `git worktree`s and any `[core] extra_checkouts`, and
-shows each running stack as a tile: its port block and which servers answer, GameServer processes and session clients
-(CPU, memory, commit, GPU), a live screenshot of each client window every 2 s, FPS and 1 % lows when PresentMon is
-configured, machine totals, and robot runs in progress. Robot clients with the optional overlay mod also show its
-position drift, server tick and packets/s (from a file the robot writes; packets/s is usually the value from connect time). It is read-only (starts and stops nothing) and listens on
-127.0.0.1 only, since it shows screenshots of your game windows.
+### Area and login stability
 
-![Stack monitor web UI showing five running stacks](docs/stack-monitor.jpg)
+Run `python robot/auto_run.py area_cycle` to change areas and return to character selection
+repeatedly. The [scenario](robot/scenarios/area_cycle.py) checks that the client keeps drawing frames. Install the
+[gm-commands mod](https://github.com/LocalExile/LocalExile-Mods) under `Mods/` for `/goto`.
 
-**Load test:** with the monitor running, `python stacks/loadtest.py --max 6` adds one full stack + logged-in robot
-client at a time (in throwaway worktrees next to your checkout, sharing your client folder), measures FPS, RAM, commit
-charge and VRAM, stops at the first sign of trouble, then stops everything it started. Use the verdict for
-`[robot] max_agent_stacks` (its own instances ignore that cap). Without PresentMon the FPS floor is skipped. The
-worktrees (`<checkout>-loadtest\lt-NN`, detached at `origin/main`, so your checkout needs `origin` with `main`) stay for
-the next run; remove one only with `worktree/remove.ps1 -Path <wt>` (see [Worktrees](#worktrees)).
-Don't play while it runs; it refuses to run in multi-client mode.
+### Writing a scenario
 
-## Tracker starter kit
+Copy [inventory_ocr.py](robot/scenarios/inventory_ocr.py) to `robot/scenarios/my_test.py`.
+Each step in `STEPS` performs an action with `do` and retries `check` until success or timeout.
 
-The tracker keeps you up to date on LocalExile's GitHub without reading every notification. It has three parts:
-
-- **Shortlist** (`shortlist.py`): finds work to pick up. It lists the open issues of the main repo that nobody is
-  assigned to and that no open PR mentions yet, and writes them to `tracker/shortlist.md`.
-- **Watcher** (`run-watch.mjs`): tells you what happened on your own issues and PRs since its last run, meaning the
-  ones you opened, are assigned to, were mentioned in, commented on or reviewed. That covers new comments, reviews,
-  code comments, label and assignee changes, closes and merges, and CI results. The first run only records the
-  current state and prints nothing.
-- **Upstream sync** (`sync.ps1`): keeps `main` current (your fork on GitHub, if set, and the `main` ref of your local
-  checkout) and prints an `ALERT` when a new upstream commit touches a file your local work branches change or mentions
-  their issue number. That tells you which branch to rebase or re-test. It never touches your working tree or the
-  branch you have checked out.
-
-Run them by hand, or on a schedule (every 10 minutes for the watcher, 30 for the sync) so the output goes to a log,
-a notification or your agent's session. All three only read and report: nothing is posted, claimed or pushed for you.
-
-Set `[tracker] github_user` (and optionally `fork`), then see [tracker/README.md](tracker/README.md) for settings,
-scheduling and requirements:
-
-```
-python tracker/shortlist.py                              # open, unassigned, PR-less issues -> tracker/shortlist.md
-node tracker/run-watch.mjs                               # what changed on your issues/PRs since the last run
-powershell -ExecutionPolicy Bypass -File tracker/sync.ps1   # fork + local main sync, ALERTs for your branches
+```powershell
+python robot/auto_run.py my_test
+python robot/auto_run.py my_test --only 1,2
 ```
 
-## Multi-client mode (optional)
+To prove the test catches a regression, configure the changed and baseline checkouts with
+`ROBOT_CHECKOUT_ON` and `ROBOT_CHECKOUT_OFF`. Mark steps expected to fail on the baseline
+with `expect_off=False`, then run `python robot/auto_run.py my_test --ab --serial`.
+See [scenario hooks](robot/README.md#writing-a-scenario) and [runner options](robot/auto_run.py).
 
-For several AI agents testing at once on one machine: give each agent its own copy of the game client, so no agent
-ever drives the client you play on and two agents never share one. In `devtools.toml`:
+### Interactive robot
 
-```toml
-[clients]
-lock = true
-user = "D:/Games/LocalExile Client"          # yours; robots refuse it
+Run `python robot/robot.py up --hold 300` to keep a session open for five minutes.
+From a second shell with the same settings, run `python robot/robot.py key I` and then
+`python robot/robot.py shot "$PWD/inventory.png"` to inspect the screen.
 
-[clients.agents]
-A = "D:/Games/LocalExile Client A"
-B = "D:/Games/LocalExile Client B"
-```
+The robot uses [robot_Config.ini](robot/robot_Config.ini) for display defaults. Set `[robot] fps`
+to change the frame cap. Automatic mode uses [ClientExtender](https://github.com/LocalExile/LocalExile-ClientExtender) 1.5+ when available and falls back
+to window input. See [backends](robot/README.md#backends) and [optional overlay diagnostics](robot/README.md#optional-overlay-mod).
 
-An agent takes a client for its worktree, runs, and releases it:
+### Screenshot text and background input
 
-```
-powershell -File robot/client-lock.ps1 take -Owner fix-123 -Checkout <worktree>
-python robot/auto_run.py my_scenario --owner fix-123
-powershell -File robot/client-lock.ps1 release -Owner fix-123
-```
-
-The robot then refuses to start or send any input unless `<checkout>\Client` is an agent client whose lock the owner
-holds, stops only the processes it started, and caps concurrent robot stacks at `[robot] max_agent_stacks`.
-
-A second `take` by the same owner reuses the client it already holds. Files you can drop in `[clients] lock_dir`:
-`client-max.txt` (a number: at most that many agent clients held at once, e.g. when RAM runs short),
-`client-reserve.txt` (an owner name: that owner gets the next free client), `robots-paused.flag` (no agent takes
-while it exists). Every take/release is logged to `client-lock.log` there. `powershell -File robot/idle-locks.ps1
-[-Minutes 30]` lists agent clients held that long with no game running on them (an agent that stopped while holding
-one); run it periodically from whatever supervises your agents.
-More in [robot/README.md](robot/README.md#multi-client-mode-optional).
+- **OCR** reads saved images without a running game. Try `python robot/robot.py ocr inventory.png`.
+  For a region, use `powershell -File robot/ocr.ps1 -Path inventory.png -Box "0,0,800,400"`
+  with left, top, width and height in pixels.
+- **Fake focus** lets the window backend send input while you work elsewhere. The robot loads
+  [fakefocus.py](robot/fakefocus.py) automatically when needed.
 
 ## Worktrees
 
-One worktree per issue, created and removed by script:
+### Create an isolated checkout
 
+Run `powershell -File worktree/new.ps1 -Issue 123 -Slug crash-on-login` to create
+`fix/123-crash-on-login` from `origin/main`. It copies mods, data and configuration.
+Run `npm install` once in the main checkout's `Tools/ooz` so the worktree can share its dependencies.
+The lock command below links a test client to the new checkout.
+
+### Multi-client mode (optional)
+
+In `[clients]`, set `lock = true` and `user` to your personal client folder. Under
+`[clients.agents]`, list separate test copies. Use the worktree path printed by the creation script
+and a unique owner name. Run each command only after the previous one succeeds.
+
+```powershell
+$env:ROBOT_CHECKOUT = Read-Host "Worktree path"
+powershell -File robot/client-lock.ps1 take -Owner fix-123 -Checkout $env:ROBOT_CHECKOUT
+python robot/auto_run.py inventory_ocr --owner fix-123
 ```
-powershell -File worktree/new.ps1 -Issue 123 -Slug crash-on-login [-Prefix fix] [-Root <dir>]
-powershell -File worktree/remove.ps1 -Path <worktree> [-DeleteBranch]
-```
 
-`new.ps1` makes `<root>\123-crash-on-login` (default root `<checkout>-worktrees` next to `[core] checkout`) on branch
-`fix/123-crash-on-login` from the latest `origin/main`, copies `Mods`, `data` (minus per-checkout state such as
-`data\clients` and `data\stack.json`) and `Config` without following junctions, links `Tools\ooz\node_modules` to
-the main checkout's (`extract-data.ps1`, which `live.ps1` runs when the worktree's data is stale, and level generation
-need ooz-wasm; run `npm install` in the main checkout's `Tools\ooz` once), and does not link or copy `Client`: take an
-agent client with `client-lock.ps1 take -Checkout <worktree>`. `remove.ps1` refuses while something runs from the
-worktree or its `Client` is a locked agent client, stops its stack, unlinks every junction and symlink inside it, and
-only then removes it. Never remove a worktree with a plain `git worktree remove` or `Remove-Item -Recurse`: through a
-`Client` junction they delete the game client.
+Even if the test fails, wait for the game to exit, restore any client changes and run
+`powershell -File robot/client-lock.ps1 release -Owner fix-123`.
+For interactive sessions, set `ROBOT_LOCK_OWNER` to the owner while the lock is held.
+Clear the checkout override with `Remove-Item Env:ROBOT_CHECKOUT` when done.
 
-## Configuration
+### Inspect client locks
 
-All settings live in `devtools.toml` (git-ignored); `devtools.example.toml` documents every key. `python
-devtools_config.py --json` prints the resolved settings as JSON (password masked) (that is how the PowerShell and Node scripts read them).
-`LOCALEXILE_DEVTOOLS_CONFIG` points at another settings file. Environment overrides: `ROBOT_CHECKOUT`, `ROBOT_CHECKOUT_<VARIANT>` (e.g. `ROBOT_CHECKOUT_OFF`: the checkout
-`auto_run.py` uses for that variant, over the scenario's `CHECKOUT`), `ROBOT_FPS`,
-`ROBOT_LOCK_OWNER`, `ROBOT_MAX_AGENT_STACKS`, `ROBOT_BACKEND`, `PYTHON` (interpreter used by the `.ps1`/`.mjs`/`.cmd` scripts).
+Run `powershell -File robot/client-lock.ps1 status` to see who holds each copy.
+Use `powershell -File robot/idle-locks.ps1 -Minutes 30` to list older locks with no game running.
+Confirm the owner has finished before releasing a lock. See [lock settings](robot/README.md#multi-client-mode-optional).
 
-## Contributing
+### Remove a worktree
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+**Save your changes first. Removal discards files in the worktree.** Stop the stack and release
+its client lock. Run `powershell -File worktree/remove.ps1 -Path (Read-Host "Worktree path")`.
+The script unlinks junctions before deleting the directory and keeps the branch by default.
+Manual recursive deletion can erase the linked game client.
 
-## License
+## Stack monitor
 
-[MIT](LICENSE)
+Run `.\stacks\monitor.cmd` to open the read-only dashboard, or run `python stacks/monitor.py`
+and visit [localhost](http://127.0.0.1:8765/) on the default port. Check server ports, CPU,
+memory, robot progress and client screenshots. An open port alone does not prove a server is healthy. Keep it local because screenshots may be private.
+Configure [PresentMon](https://github.com/GameTechDev/PresentMon) for FPS and 1% lows.
+
+![Stack monitor showing five local stacks](docs/stack-monitor.jpg)
+
+### Load test
+
+Stop playing first. With the monitor running and client locking disabled, run `python stacks/loadtest.py --max 2`.
+It adds one stack and client at a time to measure capacity. [hold.py](stacks/hold.py) keeps
+each session logged in during measurement. Without PresentMon the FPS limit is skipped.
+Find `result.json` and `log.txt` under `stacks/loadtest-results/`.
+Use the result to set `[robot] max_agent_stacks`. The test leaves reusable worktrees next
+to the checkout. Use the [removal script](#remove-a-worktree) to clean them up.
+
+## GitHub tracker
+
+Set `[tracker] github_user` in `devtools.toml`. See the [tracker guide](tracker/README.md)
+for scheduling and saved state.
+
+### Issue shortlist
+
+Run `python tracker/shortlist.py` with an authenticated GitHub CLI (`gh`). Open
+`tracker/shortlist.md` for unassigned issues with no matching open PR. Check the comments
+for existing claims before picking one.
+
+### Issue and PR watcher
+
+Run `node tracker/run-watch.mjs` with Node.js 18+. The first run quietly saves a baseline.
+Run it again to see new comments, reviews, CI results and status changes on items involving you.
+The runner loads [watch.js](tracker/watch.js) and prints changes without posting anything.
+
+### Upstream sync and overlap alerts
+
+Run `powershell -File tracker/sync.ps1` with the upstream repository configured as `origin`
+in your Core checkout. It fetches upstream and fast-forwards local `main` when possible
+if no worktree has it checked out. **Setting `[tracker] fork` also enables updates to your
+fork's remote `main` through `gh`.** Leave it empty to skip remote updates.
+
+The script calls [sync-alerts.py](tracker/sync-alerts.py) to flag overlapping files and issue
+numbers. Read each `ALERT` to decide which branch needs another test or rebase.
+
+## PR review
+
+Read [contributor practices](AGENTS.md) for issue claims, testing and handoff.
+Give the [review guide](review/AGENTS.md) to your agent or follow it yourself. Fix every
+valid finding and repeat both adversarial passes on the full diff until a fresh round finds
+zero actionable issues and all required checks pass. Only then push. After maintainer feedback,
+turn missed cases into regression checks and repeat the process.
+
+## Diagnostics
+
+These checks run without starting a game. Enter your Core path when prompted.
+
+| Check | Command |
+| --- | --- |
+| Check configuration defaults and password masking | `python devtools_config.py --self-check` |
+| Simulate the ClientExtender control interface | `python robot/test_lece.py` |
+| Check Core client-control compatibility with LECE 1.6.0 hooks | `node robot/test_client_control.cjs (Read-Host "Core checkout")` |
+| Test crash dialog detection using temporary Windows dialogs | `python robot/selftest_exception.py` |
+| Check GPU counter parsing and FPS calculations | `python stacks/monitor.py --self-check` |
+| Test watcher behaviour offline | `node tracker/test_watch.mjs` |
+
+See [Contributing](CONTRIBUTING.md) to change these tools. Licensed under [MIT](LICENSE).
