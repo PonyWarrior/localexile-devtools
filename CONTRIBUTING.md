@@ -17,6 +17,7 @@ these tools don't handle yet.
   python devtools_config.py --self-check
   python robot/robot.py self-test
   python robot/test_lece.py
+  python robot/test_session.py
   node robot/test_client_control.cjs <your LocalExile checkout>
   python stacks/monitor.py --self-check
   node --check tracker/run-watch.mjs

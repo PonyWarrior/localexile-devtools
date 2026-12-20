@@ -64,6 +64,7 @@ def run(name, variant="on", only=None, keep_going=False):
     owned = False  # finish() only after this run passed the lock and stack checks (it restores client/checkout files)
     try:
         try:
+            t_setup = time.monotonic()
             r.preflight()  # lock owner + no stack on the checkout, before prepare() edits anything
             owned = True
             if hasattr(sc, "prepare"):  # before the stack starts, e.g. a mod off from login on
@@ -72,6 +73,7 @@ def run(name, variant="on", only=None, keep_going=False):
             r.login(getattr(sc, "CHARACTER", None))
             if hasattr(sc, "setup"):
                 sc.setup(r, variant)
+            report["setup_s"] = round(time.monotonic() - t_setup, 1)
         except Exception as e:
             log("SETUP FAILED", repr(e))
             report["result"] = "setup failed: " + repr(e)

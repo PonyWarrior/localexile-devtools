@@ -91,6 +91,13 @@ caps how many robot stacks run at once (measure it with `stacks/loadtest.py`; 0 
 only its own client PID and the GameServer PIDs recorded right after its servers started (processes whose
 `GameServer.X.dll`/`.exe` lies under exactly this checkout).
 
+## Session startup
+
+The robot refreshes the session gateway list from the selected client before launch, including copies on another
+drive. It waits up to 60 seconds for the native menu. Older checkouts without a readiness signal and runs with
+`ROBOT_READY=fixed` use the original ten-second delay. Reports include `setup_s` through successful scenario setup.
+Shutdown waits up to 30 seconds for the client process to exit before scenario cleanup.
+
 ## Backends
 
 `[robot] backend` (env `ROBOT_BACKEND`) picks how the robot sees and drives the client:

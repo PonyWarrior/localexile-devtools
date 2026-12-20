@@ -220,6 +220,22 @@ def port_listening(port):
         return s.connect_ex(("127.0.0.1", int(port))) == 0
 
 
+def sync_gateway_list(checkout, folder):
+    """Refresh cross-drive copies without writing through a stale hard link."""
+    src = checkout / "Client" / "gateway_list.txt"
+    dst = folder / src.name
+    folder.mkdir(parents=True, exist_ok=True)
+    if dst.exists() and (src.samefile(dst) or src.read_bytes() == dst.read_bytes()):
+        return
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
+        tmp = Path(f.name)
+    try:
+        shutil.copy2(src, tmp)
+        tmp.replace(dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def capped_config(src, fps, out):
     """Copy of the client settings file `src` with the frame cap set to `fps` (0 = no cap) in and out of focus."""
     on = "true" if fps else "false"
@@ -376,9 +392,7 @@ class Robot:
             raise RobotError("a module or mod did not build, the run would use its old binaries: "
                              + next(l for l in (r.stdout + r.stderr).splitlines() if "did not build" in l))
         folder = self.checkout / "data" / "clients" / SESSION
-        folder.mkdir(parents=True, exist_ok=True)
-        if not (folder / "gateway_list.txt").exists():  # live.ps1 hard-links it, which fails across drives
-            shutil.copy2(self.checkout / "Client" / "gateway_list.txt", folder / "gateway_list.txt")
+        sync_gateway_list(self.checkout, folder)
         if fps is None:
             fps = int(os.environ.get("ROBOT_FPS", CFG["robot"]["fps"]))
         config = capped_config(config, fps, folder / "seed_Config.ini")
@@ -414,13 +428,28 @@ class Robot:
         self.control = self.cc.ClientControl(SESSION).__enter__()
         if os.environ.get("ROBOT_NOFRAME_RETRY") != "0":  # "0": the old fail-at-once behaviour (A/B)
             patient_rpc(self.control, self.log, self.check_alive)
-        for _ in range(20):
-            self.sink()
-            time.sleep(0.5)
-        self.log(f"client pid {self.pid}, window {self.hwnd}")
+        self.wait_ready()
         if lece:
             self.connect_lece(lece)
         self.focus()  # also with LECE: its "char" input is dropped unless the client thinks it has focus
+
+    def wait_ready(self):
+        t0 = time.monotonic()
+        if os.environ.get("ROBOT_READY") == "fixed" or not hasattr(self.control, "ready"):  # the old 10 s wait (A/B)
+            for _ in range(20):
+                self.sink()
+                time.sleep(0.5)
+        else:  # ready signal: the client's native login screen (or later), what client_control's login waits for
+            while True:
+                self.sink()  # keep the window under the user's windows while it comes up
+                try:
+                    self.control.ready(timeout=0)
+                    break
+                except TimeoutError:
+                    if time.monotonic() - t0 > 60:
+                        raise RobotError("client did not reach its login screen within 60 s of game:open")
+                    time.sleep(0.25)
+        self.log(f"client pid {self.pid}, window {self.hwnd}, ready {time.monotonic() - t0:.1f} s after game:open")
 
     def lece_port(self):
         """This stack's port base (data\\stack.json, written by live.ps1 -Agent) + [robot] lece_port_offset."""
@@ -644,6 +673,14 @@ class Robot:
             subprocess.run(["taskkill", "/f", "/t", "/pid", str(pid)], capture_output=True)
         self.restore_stack_json()
         self.started = False
+        if self.pid:  # taskkill may return while the client still holds files needed by finish()
+            import psutil
+            try:
+                psutil.Process(self.pid).wait(timeout=30)
+            except psutil.NoSuchProcess:
+                pass
+            except (psutil.TimeoutExpired, psutil.AccessDenied) as e:
+                self.log(f"could not confirm client exit: {e}")
 
     def restore_stack_json(self):
         """Put data\\stack.json back as it was before start(): left behind, -Agent's port block would also be used
