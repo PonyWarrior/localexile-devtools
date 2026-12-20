@@ -73,9 +73,11 @@ for (const it of [...search.items].sort((a, b) => (due.get(keyOf(a)) ?? due.size
   // CI status does not bump updated_at, so poll checks for open PRs: every other run (3 calls per PR against
   // the 60/h unauthenticated limit), and at once when the PR changed or is new. A deferred PR is always polled when
   // reached (it may have missed its turn; a few calls more, which is simpler than tracking which turn it missed).
-  if (isPr && it.state === "open" && (!prev || prev.updated !== cur.updated || runs % 2 === 0 || due.has(key))) {
-    const pr = await get(`/repos/${REPO}/pulls/${n}`);
-    cur.merged = pr.merged;
+  let pr;
+  if (isPr && !cur.merged && it.state === "open" && (!prev || prev.updated !== cur.updated || runs % 2 === 0 || due.has(key))) {
+    pr = await get(`/repos/${REPO}/pulls/${n}`);
+  }
+  if (pr && !pr.merged) {
     const cr = await get(`/repos/${REPO}/commits/${pr.head.sha}/check-runs?per_page=100`);
     const pending = cr.check_runs.filter(r => r.status !== "completed").length;
     // A push triggers duplicate runs of a check; the cancelled ones are noise when another run of that check exists.
@@ -88,17 +90,18 @@ for (const it of [...search.items].sort((a, b) => (due.get(keyOf(a)) ?? due.size
     cur.checks = `${pr.head.sha.slice(0, 7)} ${pending ? `${pending} pending` : failed.length ? `FAILED: ${failed.join(", ")}` : "all passed"}${waiting.length ? `, awaiting maintainer approval: ${waiting.join(", ")}` : ""} ${pr.mergeable_state}`;
     if (prev && prev.checks !== cur.checks) lines.push(`checks: ${cur.checks}`);
   }
-  if (isPr && prev && !prev.merged && it.pull_request.merged_at) {
-    cur.merged = true;
+  const mergedAt = pr?.merged_at || it.pull_request?.merged_at;
+  if (mergedAt) cur.merged = true;
+  if (prev && !prev.merged && mergedAt) {
     lines.push("MERGED");
     if (mine(it.user?.login)) {
       const commits = await get(`/repos/${REPO}/pulls/${n}/commits?per_page=100`);
       const others = commits.filter(c => !mine(author(c)));
       if (others.length) lines.push("Other authors before merge: " + others.slice(0, 8).map(summary).join("; "));
-      const pr = await get(`/repos/${REPO}/pulls/${n}`);
+      pr ??= await get(`/repos/${REPO}/pulls/${n}`);
       const last = commits.filter(c => mine(author(c))).at(-1);
       if (last && pr.merge_commit_sha) lines.push(`Compare: git diff ${last.sha} ${pr.merge_commit_sha}`);
-      follow.push({ repo: REPO, n, since: it.pull_request.merged_at, merge: pr.merge_commit_sha });
+      follow.push({ repo: REPO, n, since: mergedAt, merge: pr.merge_commit_sha });
     }
   }
   st.items[key] = cur;
@@ -115,9 +118,9 @@ for (const w of follow) {
   const commits = await get(`/repos/${w.repo}/commits?since=${w.since}&per_page=50`);
   const mentions = new RegExp("#" + w.n + "\\b");
   const hits = commits.filter(c => c.sha !== w.merge && !mine(author(c)) && mentions.test(c.commit.message));
-  const fresh = hits.filter(c => !w.seen?.includes(c.sha));
-  if (fresh.length) events.push(`${w.repo}#${w.n} mentioned after merge: ${fresh.slice(0, 5).map(summary).join("; ")}`);
-  w.seen = hits.map(c => c.sha);
+  const fresh = hits.filter(c => !w.seen?.includes(c.sha)).slice(0, 5);
+  if (fresh.length) events.push(`${w.repo}#${w.n} mentioned after merge: ${fresh.map(summary).join("; ")}`);
+  w.seen = hits.filter(c => fresh.includes(c) || w.seen?.includes(c.sha)).map(c => c.sha);
   w.checked = Date.now();
 }
 st.deferred = late;
