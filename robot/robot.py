@@ -51,9 +51,9 @@ class Crash(RobotError):
 
 
 def game_processes():
-    out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True).stdout
-    return [(l.split('","')[0].strip('"'), int(l.split('","')[1])) for l in out.splitlines()
-            if l.startswith('"Game')]
+    # psutil, not tasklist: tasklist took 2-4 s per call on a loaded machine (check_alive up to 12 s), and check_alive runs before every request
+    import psutil
+    return [(p.info["name"], p.pid) for p in psutil.process_iter(["name"]) if (p.info["name"] or "").startswith("Game")]
 
 
 MAIN_CHECKOUT = CFG["core"]["checkout"]  # the user's own stack: never counted against the cap
