@@ -4,6 +4,7 @@ import base64, io, json, os, socket, sys, tempfile, threading, time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -113,7 +114,19 @@ r.lece, r.owner, r.checkout, r.pid, r.hwnd, r.log = lece, "", Path("."), None, N
 r.overlay_mod, r.run_dir, r.overlay_cmd_unsafe, r._tel = False, None, None, None
 r.own = lambda: None
 r.check_alive = lambda: None
-img = r.shot()
+r.render_ms = 500
+with patch.object(robot.time, "sleep") as sleep:
+    img = r.shot()
+    sleep.assert_called_once_with(0.55)
+r.render_ms = 0
+env = {"ROBOT_MODE": "1", "LECE_IDLE_SLEEP_MS": "20"}
+robot.render_settings(env, False)
+assert env["LECE_RENDER_INTERVAL_MS"] == "500" and env["LECE_IDLE_SLEEP_MS"] == "20"
+robot.render_settings(env, True)
+assert env == {"ROBOT_MODE": "1"}
+with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, ROBOT_CONFIG="vsync=On;framerate_limit=80"):
+    cfg = robot.capped_config(robot.HERE / "robot_Config.ini", 30, Path(d) / "config.ini").read_text()
+    assert "vsync=On" in cfg and "framerate_limit=30" in cfg
 assert img.size == (32, 16) and img.getpixel((0, 0)) == (10, 200, 30)
 r.key("I", hold=0)
 r.type("a\u00e9\U0001F600")

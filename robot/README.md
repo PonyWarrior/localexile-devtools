@@ -13,6 +13,14 @@ everything else, keybinds included, stays at the client's defaults, which the sc
 keeps nothing from earlier runs. It logs in with `[game] account` /
 password / `character`. Clients are capped to `[robot] fps` (default 30) in and out of focus; set `ROBOT_FPS=<n>`
 (0 = uncapped) or `Robot.start(fps=...)` for a test that needs another rate.
+Use `ROBOT_CONFIG=vsync=On;resolution_width=1600` to override existing settings in the session copy.
+The frame cap takes precedence.
+
+On LECE builds supporting render throttling, `ROBOT_MODE=1` requests a frame every 500 ms and 33 ms idle sleep.
+Explicit `LECE_RENDER_INTERVAL_MS` and `LECE_IDLE_SLEEP_MS` values take precedence. When the native log confirms
+throttling, `report.json` records the interval as `render_ms` and screenshots wait that interval plus 50 ms.
+For timing or animation tests set `FULL_RENDER = True` in the scenario or `ROBOT_FULL_RENDER=1` in the environment
+to clear both settings. The default does not request throttling.
 
 A robot and your own stack on the default ports can run at the same time only from different checkouts (e.g. the robot
 on a `git worktree`): `start()` refuses while any stack, yours or another robot's, runs in its checkout.

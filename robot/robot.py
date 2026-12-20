@@ -236,10 +236,27 @@ def sync_gateway_list(checkout, folder):
         tmp.unlink(missing_ok=True)
 
 
+def render_settings(env, full_render):
+    if full_render or env.get("ROBOT_FULL_RENDER") == "1":
+        env.pop("LECE_RENDER_INTERVAL_MS", None)
+        env.pop("LECE_IDLE_SLEEP_MS", None)
+    elif env.get("ROBOT_MODE") == "1":
+        env.setdefault("LECE_RENDER_INTERVAL_MS", "500")
+        env.setdefault("LECE_IDLE_SLEEP_MS", "33")
+
+
 def capped_config(src, fps, out):
     """Copy of the client settings file `src` with the frame cap set to `fps` (0 = no cap) in and out of focus."""
     on = "true" if fps else "false"
-    values = {"framerate_limit_enabled": on, "background_framerate_limit_enabled": on}
+    values = {}
+    for pair in os.environ.get("ROBOT_CONFIG", "").split(";"):
+        if not pair:
+            continue
+        key, sep, value = pair.partition("=")
+        if not sep or not key or pair.splitlines() != [pair]:
+            raise RobotError("ROBOT_CONFIG expects semicolon-separated key=value pairs on one line")
+        values[key] = value
+    values.update(framerate_limit_enabled=on, background_framerate_limit_enabled=on)
     if fps:
         values.update(framerate_limit=str(fps), background_framerate_limit=str(fps))
     lines = Path(src).read_text(encoding="utf-8-sig").splitlines()
@@ -247,7 +264,8 @@ def capped_config(src, fps, out):
         key = line.split("=", 1)[0].strip()
         if key in values:
             lines[i] = f"{key}={values.pop(key)}"
-    assert not values, f"{src} lacks {sorted(values)}"
+    if values:
+        raise RobotError(f"{src} lacks {sorted(values)}")
     Path(out).write_text("\n".join(lines) + "\n", encoding="utf-8")
     return Path(out)
 
@@ -291,6 +309,8 @@ class Robot:
         self.started = False  # set once start() launches anything: stop() does nothing before that
         self.server_pids = []  # GameServer* PIDs this run started (stop() kills these, never by name or path)
         self.pid = None
+        self.full_render = False
+        self.render_ms = 0
         self.hwnd = None
         self.control = None
         self.lece = None  # Lece once the client answered as LECE 1.5+ (backend auto/lece), else None: window backend
@@ -400,6 +420,7 @@ class Robot:
                    Game_CLIENT_SEED_CONFIG=str(config),
                    NATIVEMODS_LOG_PATH=str(self.logs["native"]), NATIVEMODS_MANAGED_LOG_PATH=str(self.logs["managed"]))
         env.pop("Game_CLIENT_NULLIFIER", None)
+        render_settings(env, self.full_render)
         for k in CTL_ENV:  # an inherited one would open a control plane (and a token file) the robot does not own
             env.pop(k, None)
         lece = None
@@ -431,6 +452,8 @@ class Robot:
         self.wait_ready()
         if lece:
             self.connect_lece(lece)
+        intervals = self.grep("native", r"\[PERF\] LECE_RENDER_INTERVAL_MS=(\d+) .* on")
+        self.render_ms = int(intervals[-1]) if intervals else 0
         self.focus()  # also with LECE: its "char" input is dropped unless the client thinks it has focus
 
     def wait_ready(self):
@@ -824,6 +847,9 @@ class Robot:
         of the background window. hwnd/flags: PrintWindow of another window (e.g. flags=2: a dialog with its frame)."""
         if self.lece and hwnd is None:
             self.ensure_overlay_hidden()
+        if self.render_ms and hwnd is None:
+            time.sleep(self.render_ms / 1000 + 0.05)
+        if self.lece and hwnd is None:
             # with the overlay mod the overlay layer also draws its HUD strip (top right) and toasts while hidden
             img = self.lece.screenshot(bool(CFG["robot"]["lece_overlay_in_shots"]) and not self.overlay_mod)
             # /input x, y are client coordinates: keep shots (refs, locate, click_ref) in the same space

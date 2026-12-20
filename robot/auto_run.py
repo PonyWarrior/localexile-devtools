@@ -69,7 +69,9 @@ def run(name, variant="on", only=None, keep_going=False):
             owned = True
             if hasattr(sc, "prepare"):  # before the stack starts, e.g. a mod off from login on
                 sc.prepare(r, variant)
+            r.full_render = getattr(sc, "FULL_RENDER", False)
             r.start()
+            report["render_ms"] = r.render_ms
             r.login(getattr(sc, "CHARACTER", None))
             if hasattr(sc, "setup"):
                 sc.setup(r, variant)
