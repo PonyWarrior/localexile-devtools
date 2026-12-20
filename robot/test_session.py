@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import psutil
 import auto_run
@@ -107,6 +107,48 @@ with patch.dict(os.environ, ROBOT_READY="auto"), patch.object(robot.time, "monot
     finally:
         release.set()
 
+# Hold each launch stage past the remaining budget, then let the old worker finish after replacement.
+for stage in ("construct", "enter", "fixed", "native"):
+    r = MagicMock(control=None, pid=101, hwnd=None)
+    manager = r.cc.ClientControl.return_value
+    control = manager.__enter__.return_value
+    release, disposed = threading.Event(), threading.Event()
+    manager.close.side_effect = manager.__exit__.side_effect = lambda *args: disposed.set()
+
+    def block(*args):
+        assert release.wait(2), stage
+        return manager if stage == "construct" else control
+
+    target = {"construct": r.cc.ClientControl, "enter": manager.__enter__,
+              "fixed": r.sink, "native": r.sink}[stage]
+    target.side_effect = block
+    with patch.dict(os.environ, ROBOT_READY="fixed" if stage == "fixed" else "auto"), \
+            patch.object(robot.time, "monotonic", return_value=59.9):
+        try:
+            robot.Robot.wait_ready(r, 0)
+        except robot.RobotError as e:
+            assert "60 s" in str(e) and target.called
+        else:
+            raise AssertionError(stage)
+            assert r.control is None
+            try:
+                robot.Robot.start(r)
+            except robot.RobotError as pending:
+                assert "worker still running" in str(pending)
+            else:
+                raise AssertionError("restart during pending readiness")
+        finally:
+            replacement = Mock()
+            r.control, r.pid = replacement, 202
+            release.set()
+        r._pending_ready.join(timeout=1)
+        assert disposed.is_set() and not r._pending_ready.is_alive(), stage
+        assert r.control is replacement and not replacement.mock_calls
+        assert not control.ready.called and r.sink.call_count == int(stage in ("fixed", "native"))
+        assert manager.__exit__.call_count == int(stage != "construct")
+        if stage == "construct":
+            manager.__enter__.assert_not_called()
+
 # Serial variants share files. Continue after a clean stop, never after uncertain shutdown.
 for result, status, count in (("shutdown failed: no PID", 2, 1), ("pass", 0, 2), ("fail", 1, 2), (None, 1, 1)):
     with tempfile.TemporaryDirectory() as td, patch.object(auto_run, "LOCK_DIR", Path(td)), \
@@ -136,7 +178,7 @@ for failure in ("client", "server", "launcher", "unknown", "late", "remaining", 
         sc.STEPS = []
         sc.CHECKOUT = None
         r = make.return_value
-        r.checkout, r.pid, r.launch_pending = Path(td), None, False
+        r.checkout, r.pid, r.launch_pending, r._pending_ready = Path(td), None, False, None
         r.ps.return_value.stdout, r.ps.return_value.stderr = "servers up", ""
         r.logs = {"native": "", "managed": ""}
         r.own_servers.side_effect = [[102], [103] if failure == "remaining" else []]

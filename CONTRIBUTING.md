@@ -19,6 +19,7 @@ these tools don't handle yet.
   python robot/test_lece.py
   python robot/test_session.py
   node robot/test_client_control.cjs <your LocalExile checkout>
+  python stacks/test_loadtest.py
   python stacks/monitor.py --self-check
   node --check tracker/run-watch.mjs
   node tracker/test_watch.mjs

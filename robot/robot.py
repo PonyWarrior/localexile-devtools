@@ -11,7 +11,7 @@ Library (used by auto_run.py) and a small CLI:
 Settings: devtools.toml (see devtools.example.toml). In multi-client mode ([clients] lock = true) everything but the
 offline commands needs ROBOT_LOCK_OWNER = the -Owner holding the client-lock.ps1 lock of <checkout>\\Client.
 """
-import ctypes, ctypes.wintypes as W, http.client, json, os, queue, re, secrets, shutil, subprocess, sys, tempfile, threading, time
+import copy, ctypes, ctypes.wintypes as W, http.client, json, os, queue, re, secrets, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -306,6 +306,7 @@ class Robot:
         self.run_dir = Path(run_dir) if run_dir else None
         self.log = log
         self.owner = owner or os.environ.get(LOCK_OWNER_ENV, "")
+        self._pending_ready = None
         self.started = False  # set once start() launches anything: stop() does nothing before that
         self.server_pids = []  # GameServer* PIDs this run started (stop() kills these, never by name or path)
         self.pid = None
@@ -398,6 +399,8 @@ class Robot:
         """fps: frame cap (foreground and background), default env ROBOT_FPS else [robot] fps; 0 = uncapped."""
         if BACKEND not in BACKENDS:
             raise RobotError(f"backend {BACKEND!r} (ROBOT_BACKEND or [robot] backend): use one of {', '.join(BACKENDS)}")
+        if self._pending_ready and self._pending_ready.is_alive():
+            raise RobotError("previous client readiness worker still running")
         self.preflight()
         self.started = True
         sj = self.checkout / "data" / "stack.json"
@@ -454,7 +457,6 @@ class Robot:
         if not self.pid:
             raise RobotError("game:open returned no PID")
         self.launch_pending = False
-        self.control = self.cc.ClientControl(SESSION).__enter__()
         self.wait_ready(launched)
         if os.environ.get("ROBOT_NOFRAME_RETRY") != "0":  # "0": the old fail-at-once behaviour (A/B)
             patient_rpc(self.control, self.log, self.check_alive)
@@ -468,41 +470,69 @@ class Robot:
         t0 = time.monotonic() if launched is None else launched
         deadline = t0 + 60  # game:open can itself wait for native readiness
         timeout = "client did not reach its login screen within 60 s of game:open"
-        if os.environ.get("ROBOT_READY") == "fixed" or not hasattr(self.control, "ready"):  # the old 10 s wait (A/B)
-            for _ in range(20):
-                self.sink()
-                time.sleep(max(0, min(0.5, deadline - time.monotonic())))
-                if time.monotonic() >= deadline:
-                    raise RobotError(timeout)
-        else:  # ready signal: the client's native login screen (or later), what client_control's login waits for
-            # timeout=0 disables polling inside ready(), but its synchronous native RPC can still block.
-            result = queue.SimpleQueue()
-            control = self.control
+        # Keep window lookup tied to this launch even if a blocked call returns after stop().
+        launch = copy.copy(self)
+        result = queue.SimpleQueue()
+        decided = threading.Event()
+        accepted = False
 
-            def poll():
-                try:
-                    while time.monotonic() < deadline:
-                        self.sink()
-                        try:
-                            control.ready(timeout=0)
-                            result.put(None)
-                            return
-                        except TimeoutError:
-                            time.sleep(max(0, min(0.25, deadline - time.monotonic())))
-                except Exception as e:
-                    result.put(e)
-                    return
-                result.put(TimeoutError())
-
-            threading.Thread(target=poll, daemon=True).start()
-            try:
-                error = result.get(timeout=max(0, deadline - time.monotonic()))
-            except queue.Empty:
-                error = TimeoutError()
-            if isinstance(error, TimeoutError) or time.monotonic() >= deadline:
+        def check_time():
+            if decided.is_set() or time.monotonic() >= deadline:
                 raise RobotError(timeout)
+
+        def poll():
+            manager = None
+            entered = False
+            try:
+                check_time()
+                if launched is not None:
+                    launch.hwnd = None
+                    manager = launch.cc.ClientControl(SESSION)
+                    check_time()
+                    launch.control = manager.__enter__()
+                    entered = True
+                    check_time()
+                fixed = os.environ.get("ROBOT_READY") == "fixed" or not hasattr(launch.control, "ready")
+                remaining = 20  # old 10 s wait for older checkouts and A/B
+                while remaining:
+                    check_time()
+                    launch.sink()
+                    check_time()
+                    if fixed:
+                        remaining -= 1
+                    else:
+                        try:
+                            launch.control.ready(timeout=0)
+                            break
+                        except TimeoutError:
+                            pass
+                    time.sleep(min(0.5 if fixed else 0.25, max(0, deadline - time.monotonic())))
+                result.put(None)
+                decided.wait()  # only the caller can transfer ownership to stop()
+            except Exception as e:
+                result.put(e)
+            finally:
+                if manager is not None and not accepted:
+                    if entered:
+                        manager.__exit__(None, None, None)
+                    else:
+                        manager.close()
+
+        worker = threading.Thread(target=poll, daemon=True)
+        worker.start()
+        try:
+            error = result.get(timeout=max(0, deadline - time.monotonic()))
+            check_time()
             if error:
                 raise error
+            self.control, self.hwnd = launch.control, launch.hwnd
+            accepted = True
+        except queue.Empty:
+            raise RobotError(timeout) from None
+        finally:
+            if not accepted:
+                self._pending_ready = worker
+            decided.set()
         self.log(f"client pid {self.pid}, window {self.hwnd}, ready {time.monotonic() - t0:.1f} s after game:open")
 
     def lece_port(self):
@@ -741,6 +771,10 @@ class Robot:
             raise RobotError("client launch returned no confirmed PID")
         if not stopped or self.own_servers():
             raise RobotError("could not confirm stack shutdown")
+        if self._pending_ready:
+            self._pending_ready.join(timeout=0.1)
+            if self._pending_ready.is_alive():
+                raise RobotError("client readiness worker still running")
         self.restore_stack_json()
         self.started = False
 

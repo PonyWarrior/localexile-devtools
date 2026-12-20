@@ -81,7 +81,9 @@ When several agents run robots on one machine, give each its own copy of the gam
 powershell -File robot/client-lock.ps1 take -Owner <task> -Checkout <checkout>   # points <checkout>\Client at a free agent client
 $env:ROBOT_LOCK_OWNER = "<task>"   # or auto_run.py ... --owner <task>
 python robot/auto_run.py <scenario>
-powershell -File robot/client-lock.ps1 release -Owner <task>
+if ($LASTEXITCODE -eq 0) {
+    powershell -File robot/client-lock.ps1 release -Owner <task>
+} # On failure, keep the lock until you confirm shutdown and restoration.
 powershell -File robot/client-lock.ps1 status
 # Each lock directory contains an exclusive claim file and owner.txt.
 powershell -File robot/idle-locks.ps1 -Minutes 30   # agent clients held that long with no game running on them
@@ -90,7 +92,7 @@ powershell -File robot/idle-locks.ps1 -Minutes 30   # agent clients held that lo
 `take` again under the same owner reuses its client. In `lock_dir`: `client-max.txt` caps how many agent clients are
 held at once, `client-reserve.txt` hands the next free client to the owner named in it, `robots-paused.flag` stops
 all agent takes (waiting ones keep waiting) and makes `auto_run.py` refuse to start (exit 2), and `client-lock.log` records every take/release with PID and parent PID.
-Release the client before an agent's turn ends: a lock held by an agent that has stopped blocks every other agent.
+After confirmed shutdown and restoration, release the client promptly: a lock held by an agent that has stopped blocks every other agent.
 
 The robot then refuses any client that is not an agent client whose lock `<owner>` holds (`lock_dir/client-<name>.lock\owner.txt`).
 It checks before `start()`, every `request`/`chat`/`rpc`, key, typed text, click, and `stop()`. `[robot] max_agent_stacks`

@@ -98,9 +98,9 @@ def main():
         for i in range(1, a.max + 1):
             wt = worktree(i)
             t0 = time.time()
-            errf = open(OUT / f"hold-{i:02d}.log", "w", encoding="utf-8")
-            h = subprocess.Popen([sys.executable, str(HOLD), str(wt)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=errf, text=True, env=dict(os.environ, ROBOT_MAX_AGENT_STACKS="0"))
+            with open(OUT / f"hold-{i:02d}.log", "w", encoding="utf-8") as errf:
+                h = subprocess.Popen([sys.executable, str(HOLD), str(wt)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=errf, text=True, env=dict(os.environ, ROBOT_MAX_AGENT_STACKS="0"))
             holds.append((wt, h))
             line = h.stdout.readline().strip()
             if not line.startswith("READY"):
@@ -148,19 +148,40 @@ def main():
     except KeyboardInterrupt:
         verdict = "interrupted"
     finally:
-        log("verdict:", verdict)
-        (OUT / "result.json").write_text(json.dumps({"verdict": verdict, "steps": steps, "args": vars(a),
-                                                     "stacksAlreadyRunning": already}, indent=1))
-        for wt, h in holds:  # each hold.py stops only what it started (never live.ps1 -Stop by checkout from here)
-            h.stdin.close()
+        failures = []
+        for wt, h in holds:  # each hold.py stops only what it started
+            try:
+                h.stdin.close()
+            except OSError as e:
+                failures.append(f"{wt}: could not signal hold.py: {e}")
         for wt, h in holds:
             try:
-                h.wait(timeout=90)
+                code = h.wait(timeout=90)
+                if code:
+                    failures.append(f"{wt}: hold.py exit {code}, shutdown unconfirmed")
             except subprocess.TimeoutExpired:
-                h.kill()
-                log(f"{wt}: hold.py did not stop in 90 s; killed it, its stack may still run")
-        log("stopped", len(holds), "instance(s)")
+                failures.append(f"{wt}: hold.py did not stop in 90 s, its stack may still run")
+                try:
+                    h.kill()
+                    h.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    failures.append(f"{wt}: could not confirm hold.py exit: {e}")
+            except OSError as e:
+                failures.append(f"{wt}: could not wait for hold.py: {e}")
+        load_verdict = verdict
+        if failures:
+            for failure in failures:
+                log(failure)
+            log("load verdict before shutdown:", verdict)
+            verdict = "shutdown failed"
+        else:
+            log("stopped", len(holds), "instance(s)")
+        log("verdict:", verdict)
+        (OUT / "result.json").write_text(json.dumps({"verdict": verdict, "loadVerdict": load_verdict,
+                                                     "steps": steps, "args": vars(a),
+                                                     "shutdownFailures": failures, "stacksAlreadyRunning": already}, indent=1))
+    return int(bool(failures))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
