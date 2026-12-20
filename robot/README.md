@@ -105,7 +105,8 @@ only its own client PID and the GameServer PIDs recorded right after its servers
 The robot refreshes the session gateway list from the selected client before launch, including copies on another
 drive. It waits up to 60 seconds for the native menu. Older checkouts without a readiness signal and runs with
 `ROBOT_READY=fixed` use the original ten-second delay. Reports include `setup_s` through successful scenario setup.
-Shutdown waits up to 30 seconds for the client process to exit before scenario cleanup.
+Shutdown waits up to 30 seconds for client and server processes to exit. If shutdown cannot be confirmed, the run
+fails and skips restoring `stack.json` and calling `finish()`. Keep the lock until you verify exit and restore files.
 
 ## Backends
 

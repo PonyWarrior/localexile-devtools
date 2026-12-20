@@ -137,7 +137,13 @@ def run(name, variant="on", only=None, keep_going=False):
             except Exception as e:
                 log("teardown failed", repr(e))
     finally:
-        r.stop()  # a no-op unless r.start() launched something
+        try:
+            r.stop()  # a no-op unless r.start() launched something
+        except Exception as e:
+            owned = False
+            code = max(code, 1)
+            report["result"] = "shutdown failed: " + repr(e)
+            log(report["result"], "restoration skipped, keep the lock for recovery")
         if owned and hasattr(sc, "finish"):  # after the stack stopped, e.g. put back a seeded database
             try:
                 sc.finish(r, variant)

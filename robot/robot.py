@@ -11,7 +11,7 @@ Library (used by auto_run.py) and a small CLI:
 Settings: devtools.toml (see devtools.example.toml). In multi-client mode ([clients] lock = true) everything but the
 offline commands needs ROBOT_LOCK_OWNER = the -Owner holding the client-lock.ps1 lock of <checkout>\\Client.
 """
-import ctypes, ctypes.wintypes as W, http.client, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time
+import ctypes, ctypes.wintypes as W, http.client, json, os, queue, re, secrets, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -309,6 +309,7 @@ class Robot:
         self.started = False  # set once start() launches anything: stop() does nothing before that
         self.server_pids = []  # GameServer* PIDs this run started (stop() kills these, never by name or path)
         self.pid = None
+        self.launch_pending = False
         self.full_render = False
         self.render_ms = 0
         self.hwnd = None
@@ -408,7 +409,6 @@ class Robot:
         # live.ps1 only warns when a module or mod fails to build, and the Gateway then loads that project's old dll:
         # the run would test stale code.
         if "did not build" in r.stdout + r.stderr:
-            self.stop()
             raise RobotError("a module or mod did not build, the run would use its old binaries: "
                              + next(l for l in (r.stdout + r.stderr).splitlines() if "did not build" in l))
         folder = self.checkout / "data" / "clients" / SESSION
@@ -437,6 +437,7 @@ class Robot:
         if lece:
             env.update(LECE_CTL_PORT=str(lece.base.rsplit(":", 1)[1]), LECE_CTL_TOKEN=lece.token)
         self.mark()
+        self.launch_pending = True  # a failed launch can leave a client running without returning its PID
         r = subprocess.run([sys.executable, "scripts/dev/client_control.py", "game:open", "--session", SESSION],
                            capture_output=True, text=True, env=env, errors="replace")
         res = json.loads(r.stdout.strip().splitlines()[-1])
@@ -446,10 +447,13 @@ class Robot:
                     ) if "Unsupported client" in str(res) else ""
             raise RobotError("game:open failed: " + str(res)[:600] + hint)
         self.pid = res["result"]["pid"]
+        if not self.pid:
+            raise RobotError("game:open returned no PID")
+        self.launch_pending = False
         self.control = self.cc.ClientControl(SESSION).__enter__()
+        self.wait_ready()  # readiness has its own deadline, independent of the longer RPC retry budget
         if os.environ.get("ROBOT_NOFRAME_RETRY") != "0":  # "0": the old fail-at-once behaviour (A/B)
             patient_rpc(self.control, self.log, self.check_alive)
-        self.wait_ready()
         if lece:
             self.connect_lece(lece)
         intervals = self.grep("native", r"\[PERF\] LECE_RENDER_INTERVAL_MS=(\d+) .* on")
@@ -463,15 +467,35 @@ class Robot:
                 self.sink()
                 time.sleep(0.5)
         else:  # ready signal: the client's native login screen (or later), what client_control's login waits for
-            while True:
-                self.sink()  # keep the window under the user's windows while it comes up
+            # timeout=0 disables polling inside ready(), but its synchronous native RPC can still block.
+            deadline = t0 + 60
+            result = queue.SimpleQueue()
+            control = self.control
+
+            def poll():
                 try:
-                    self.control.ready(timeout=0)
-                    break
-                except TimeoutError:
-                    if time.monotonic() - t0 > 60:
-                        raise RobotError("client did not reach its login screen within 60 s of game:open")
-                    time.sleep(0.25)
+                    while time.monotonic() < deadline:
+                        self.sink()
+                        try:
+                            control.ready(timeout=0)
+                            result.put(None)
+                            return
+                        except TimeoutError:
+                            time.sleep(max(0, min(0.25, deadline - time.monotonic())))
+                except Exception as e:
+                    result.put(e)
+                    return
+                result.put(TimeoutError())
+
+            threading.Thread(target=poll, daemon=True).start()
+            try:
+                error = result.get(timeout=max(0, deadline - time.monotonic()))
+            except queue.Empty:
+                error = TimeoutError()
+            if isinstance(error, TimeoutError) or time.monotonic() >= deadline:
+                raise RobotError("client did not reach its login screen within 60 s of game:open")
+            if error:
+                raise error
         self.log(f"client pid {self.pid}, window {self.hwnd}, ready {time.monotonic() - t0:.1f} s after game:open")
 
     def lece_port(self):
@@ -688,22 +712,30 @@ class Robot:
         self.overlay_cmd_unsafe = None
         try:
             self.own()
-            self.ps("-Agent", "-Stop", "-Session", SESSION)  # this checkout's launchers/wrappers; its stack is ours
+            stopped = self.ps("-Agent", "-Stop", "-Session", SESSION).returncode == 0
             time.sleep(3)
-        except RobotError as e:
+        except (RobotError, OSError) as e:
+            stopped = False
             self.log(f"stop: {e}; killing only the PIDs this run started")
-        for pid in ([self.pid] if self.pid else []) + self.server_pids:
+        pids = ([self.pid] if self.pid else []) + self.server_pids
+        for pid in pids:
             subprocess.run(["taskkill", "/f", "/t", "/pid", str(pid)], capture_output=True)
-        self.restore_stack_json()
-        self.started = False
-        if self.pid:  # taskkill may return while the client still holds files needed by finish()
-            import psutil
+        # taskkill may return while the client or Gateway still holds files needed by finish().
+        import psutil
+        deadline = time.monotonic() + 30
+        for pid in pids:
             try:
-                psutil.Process(self.pid).wait(timeout=30)
+                psutil.Process(pid).wait(timeout=max(0, deadline - time.monotonic()))
             except psutil.NoSuchProcess:
                 pass
-            except (psutil.TimeoutExpired, psutil.AccessDenied) as e:
-                self.log(f"could not confirm client exit: {e}")
+            except psutil.Error as e:
+                raise RobotError(f"could not confirm exit of PID {pid}: {e}") from e
+        if self.launch_pending:
+            raise RobotError("client launch returned no confirmed PID")
+        if not stopped or self.own_servers():
+            raise RobotError("could not confirm stack shutdown")
+        self.restore_stack_json()
+        self.started = False
 
     def restore_stack_json(self):
         """Put data\\stack.json back as it was before start(): left behind, -Agent's port block would also be used
