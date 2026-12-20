@@ -438,8 +438,12 @@ class Robot:
             env.update(LECE_CTL_PORT=str(lece.base.rsplit(":", 1)[1]), LECE_CTL_TOKEN=lece.token)
         self.mark()
         self.launch_pending = True  # a failed launch can leave a client running without returning its PID
-        r = subprocess.run([sys.executable, "scripts/dev/client_control.py", "game:open", "--session", SESSION],
-                           capture_output=True, text=True, env=env, errors="replace")
+        launched = time.monotonic()
+        try:
+            r = subprocess.run([sys.executable, "scripts/dev/client_control.py", "game:open", "--session", SESSION],
+                               capture_output=True, text=True, env=env, errors="replace", timeout=60)
+        except subprocess.TimeoutExpired as e:
+            raise RobotError("game:open timed out after 60 s without a confirmed PID") from e
         res = json.loads(r.stdout.strip().splitlines()[-1])
         if not res.get("ok"):
             hint = ("; with LECE 1.6.0 on 3.29.3d this can be an older client-control.js: check it with "
@@ -451,7 +455,7 @@ class Robot:
             raise RobotError("game:open returned no PID")
         self.launch_pending = False
         self.control = self.cc.ClientControl(SESSION).__enter__()
-        self.wait_ready()  # readiness has its own deadline, independent of the longer RPC retry budget
+        self.wait_ready(launched)
         if os.environ.get("ROBOT_NOFRAME_RETRY") != "0":  # "0": the old fail-at-once behaviour (A/B)
             patient_rpc(self.control, self.log, self.check_alive)
         if lece:
@@ -460,15 +464,18 @@ class Robot:
         self.render_ms = int(intervals[-1]) if intervals else 0
         self.focus()  # also with LECE: its "char" input is dropped unless the client thinks it has focus
 
-    def wait_ready(self):
-        t0 = time.monotonic()
+    def wait_ready(self, launched=None):
+        t0 = time.monotonic() if launched is None else launched
+        deadline = t0 + 60  # game:open can itself wait for native readiness
+        timeout = "client did not reach its login screen within 60 s of game:open"
         if os.environ.get("ROBOT_READY") == "fixed" or not hasattr(self.control, "ready"):  # the old 10 s wait (A/B)
             for _ in range(20):
                 self.sink()
-                time.sleep(0.5)
+                time.sleep(max(0, min(0.5, deadline - time.monotonic())))
+                if time.monotonic() >= deadline:
+                    raise RobotError(timeout)
         else:  # ready signal: the client's native login screen (or later), what client_control's login waits for
             # timeout=0 disables polling inside ready(), but its synchronous native RPC can still block.
-            deadline = t0 + 60
             result = queue.SimpleQueue()
             control = self.control
 
@@ -493,7 +500,7 @@ class Robot:
             except queue.Empty:
                 error = TimeoutError()
             if isinstance(error, TimeoutError) or time.monotonic() >= deadline:
-                raise RobotError("client did not reach its login screen within 60 s of game:open")
+                raise RobotError(timeout)
             if error:
                 raise error
         self.log(f"client pid {self.pid}, window {self.hwnd}, ready {time.monotonic() - t0:.1f} s after game:open")

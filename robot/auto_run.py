@@ -205,6 +205,10 @@ def main():
                         res.append(l.rstrip())
                 p.wait()
                 codes.append(p.returncode); results.append(f"{v} {res[-1][8:] if res else 'exit ' + str(p.returncode)}")
+                if serial and (not res or res[-1].startswith("result: shutdown failed:")):
+                    print("Stopping serial A/B because shutdown was not confirmed.", flush=True)
+                    codes.append(1)
+                    break
         except BaseException:  # Ctrl+C reached the children too: keep their pipes open until their cleanup is done
             for v, p in procs.items():
                 for l in p.stdout:

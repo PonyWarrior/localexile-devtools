@@ -1,6 +1,7 @@
 """Offline session file and readiness checks."""
 import json
 import os
+import subprocess
 import tempfile
 import threading
 from pathlib import Path
@@ -106,33 +107,70 @@ with patch.dict(os.environ, ROBOT_READY="auto"), patch.object(robot.time, "monot
     finally:
         release.set()
 
+# Serial variants share files. Continue after a clean stop, never after uncertain shutdown.
+for result, status, count in (("shutdown failed: no PID", 2, 1), ("pass", 0, 2), ("fail", 1, 2), (None, 1, 1)):
+    with tempfile.TemporaryDirectory() as td, patch.object(auto_run, "LOCK_DIR", Path(td)), \
+            patch.object(auto_run, "load") as load, patch.object(subprocess, "Popen") as start, \
+            patch("sys.argv", ["auto_run.py", "synthetic", "--ab", "--serial"]):
+        load.return_value.VARIANTS = ["off"]
+        start.return_value.stdout = [f"result: {result} -> synthetic\n"] if result else []
+        start.return_value.returncode = status
+        try:
+            auto_run.main()
+        except SystemExit as e:
+            assert e.code == status
+        else:
+            raise AssertionError("missing A/B exit")
+        assert start.call_count == count, result
+
 # Only synthetic PIDs and mocked commands. A failed stop must never restore a live database.
-for failure in ("client", "server", "launcher", "unknown", "remaining", "ok"):
+for failure in ("client", "server", "launcher", "unknown", "late", "remaining", "ok"):
     with tempfile.TemporaryDirectory() as td, patch.object(auto_run, "RUNS", Path(td)), \
             patch.object(auto_run, "load") as load, patch.object(auto_run, "Robot") as make, \
             patch.object(robot.subprocess, "run") as command, patch.object(robot.time, "sleep"), \
-            patch.object(psutil, "Process") as process:
+            patch.object(psutil, "Process") as process, patch.object(robot, "BACKEND", "window"), \
+            patch.object(robot, "sync_gateway_list"), patch.object(robot, "capped_config"), \
+            patch.object(robot.time, "monotonic", return_value=0) as clock, \
+            patch.dict(os.environ, ROBOT_READY="auto", ROBOT_NOFRAME_RETRY="0"):
         sc = load.return_value
         sc.STEPS = []
         sc.CHECKOUT = None
-        command.return_value.stdout = ""
         r = make.return_value
-        r.checkout, r.render_ms = td, 0
-        r.started, r.pid, r.server_pids = True, 101, [102]
-        r.launch_pending = failure == "unknown"
-        if r.launch_pending:
-            r.pid = None
-            r.start.side_effect = robot.RobotError("no PID")
+        r.checkout, r.pid, r.launch_pending = Path(td), None, False
+        r.ps.return_value.stdout, r.ps.return_value.stderr = "servers up", ""
+        r.logs = {"native": "", "managed": ""}
+        r.own_servers.side_effect = [[102], [103] if failure == "remaining" else []]
+        r.grep.return_value = []
+        r.start.side_effect = lambda: robot.Robot.start(r)
+        r.wait_ready.side_effect = lambda *args: robot.Robot.wait_ready(r, *args)
+
+        def launch(args, **kwargs):
+            if "game:open" not in args:
+                return Mock(stdout="")
+            if failure == "unknown":
+                raise subprocess.TimeoutExpired(args, 60)
+            clock.return_value = 55
+            control = r.cc.ClientControl.return_value.__enter__.return_value
+            control.ready.side_effect = lambda timeout: setattr(clock, "return_value", 61 if failure == "late" else 56)
+            return Mock(stdout='{"ok": true, "result": {"pid": 101}}')
+
+        command.side_effect = launch
         r.stop.side_effect = lambda: robot.Robot.stop(r)
         r.ps.return_value.returncode = int(failure == "launcher")
-        r.own_servers.return_value = [103] if failure == "remaining" else []
         process.return_value.wait.side_effect = {
             "client": [psutil.TimeoutExpired(30)], "server": [None, psutil.AccessDenied(102)],
             "launcher": [None, None], "remaining": [None, None], "unknown": [None],
-            "ok": [psutil.NoSuchProcess(101), None],
+            "late": [None, None], "ok": [psutil.NoSuchProcess(101), None],
         }[failure]
         code, report, directory = auto_run.run("synthetic")
+        if failure == "unknown":
+            call = next(c for c in command.call_args_list if "game:open" in c.args[0])
+            assert call.kwargs.get("timeout") == 60
+            assert r.launch_pending and r.pid is None and report["result"].startswith("shutdown failed:")
+            assert "game:open timed out" in (directory / "run.log").read_text()
+        if failure == "late":
+            assert code == 2 and "60 s" in report["result"]
         assert json.loads((directory / "report.json").read_text()) == report
         assert (code == 0) == (report["result"] == "pass") == (failure == "ok"), failure
-        assert sc.finish.called == r.restore_stack_json.called == (failure == "ok"), failure
+        assert sc.finish.called == r.restore_stack_json.called == (failure in ("ok", "late")), failure
 print("robot session checks ok")
