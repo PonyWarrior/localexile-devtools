@@ -127,8 +127,11 @@ Manual recursive deletion can erase the linked game client.
 
 Run `.\stacks\monitor.cmd` to open the read-only dashboard, or run `python stacks/monitor.py`
 and visit [localhost](http://127.0.0.1:8765/) on the default port. Check server ports, CPU,
-memory, robot progress and client screenshots. An open port alone does not prove a server is healthy. Keep it local because screenshots may be private.
+memory, robot progress and client screenshots. Each sample reads the IPv4 TCP listener table once
+for all checkouts; a port marked up has a loopback or wildcard listener, which alone does not prove
+a server is healthy. Keep it local because screenshots may be private.
 Configure [PresentMon](https://github.com/GameTechDev/PresentMon) for FPS and 1% lows.
+If FPS is missing, check for abandoned tracing sessions with `logman query -ets` before restarting PresentMon.
 
 ![Stack monitor showing five local stacks](docs/stack-monitor.jpg)
 
