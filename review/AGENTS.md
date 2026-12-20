@@ -5,12 +5,34 @@ Use this file as a checklist or give it to a reviewer in the target checkout. Re
 agent, robot or private scripts are required. Keep working notes outside the patch. Agents need permission
 to publish feedback or push changes. Never merge without explicit approval for that PR.
 
-**To use with an agent**, give it this file and the following task. Replace the placeholders first.
+## Before every push, repeat adversarial review until a full round finds nothing to fix
 
-> Review my branch against <target ref> for <issue or acceptance criteria>. Start with sections 1 and 2.
-> Give the two prompts in section 3 to separate reviewers if available and authorized. Return one report
-> with evidence, open findings and missing checks. Do not push, post or merge. After I share feedback
-> or a maintainer commit, apply section 5 and show me the new regression check.
+**Keep the work local until a fresh round finds zero actionable issues and all required pre-push checks
+pass on that exact commit.** This applies to the first push, opening a PR and every update. There is no
+limit on rounds. A round that found a valid issue cannot become the final round by fixing it.
+
+1. **Verify.** Pin the current target and your candidate commit. Run sections 1 and 2.
+2. **Try to break it.** Run both passes in section 3 from scratch against the entire proposed change.
+   Look for counterexamples beyond the last bug. Keep earlier findings out of the fresh reviewers' prompts.
+3. **Investigate.** After both reports arrive, compare them with prior findings. Use section 4 to check
+   each claim. Count every valid issue, including minor defects, nits and missing required evidence.
+   If a finding is mistaken, record the evidence. An unanswered question stays open.
+4. **Fix and repeat.** Fix every valid issue, add regression coverage where applicable, commit locally
+   and return to step 1. Restart after any change, including an amend, rebase or maintainer-requested fix.
+5. **Publish only after a clean round.** Confirm the reviewed and tested commit is still the one you
+   intend to push. If a required check is blocked, report the gap and hold the push.
+
+For example, round 1 finds a lost reward. Round 2 confirms the fix but finds that retrying pays twice.
+Fix that too. Round 3 can be the final round only if the full review finds nothing actionable and
+verification passes. If it finds even a documentation error, fix it and run round 4.
+
+**For an agent working on your own branch**, replace the placeholders and give it this task.
+
+> Review my branch against <target ref> for <issue or acceptance criteria>. Follow the loop above.
+> Run both section 3 passes independently each round. Fix valid findings within scope and repeat the
+> full review until a fresh round finds zero actionable issues and verification passes. If blocked,
+> tell me what remains. Report each round's commit, findings, fixes and test results. Do not push,
+> post or merge. Apply section 5 to later feedback and repeat the loop before any update.
 
 ## 1. Pin the change
 
@@ -61,7 +83,7 @@ order and behaviour together. A clean textual merge can still apply the same bon
 
 Use an isolated offline test client and disposable saves. Capture the build, setup, precise inputs and
 before/after observations. Test a cold relog for saved state. Have someone repeat the player steps by hand.
-If you cannot verify a claim, name the gap and leave the PR in draft while required evidence is missing.
+If required evidence is missing, hold the push. Keep any existing PR in draft until verification passes.
 
 ## 3. Get two independent passes
 
@@ -71,7 +93,7 @@ separately and disclose that the review was self-only.
 
 **Standards and specification prompt**
 
-> Read the issue, PR description and complete diff. Report repository rule violations separately from
+> Read the issue, proposed PR description and complete diff. Report repository rule violations separately from
 > behaviour gaps. Trace every claim to a caller and a test or observation. Find missing cases, conflicting
 > changes and documentation drift. Quote the relevant requirement and give a reproducible counterexample.
 
@@ -101,9 +123,8 @@ separately and disclose that the review was self-only.
 For each finding record severity, file and line, trigger, expected and actual result, impact, proposed fix
 and regression check. Reproduce it or trace its reachability. Distinguish existing behaviour from a new
 regression. Combine duplicates. Explain rejected findings with evidence. Fix the shared cause and check
-other callers. Keep an open finding count for each pass. Before each push, including after an amend or
-rebase, repeat both passes on the full revised diff and rerun checks on that exact head. Do not carry a
-zero count or a passing run forward from an older revision.
+other callers. For each pass, record how many valid issues it found and how many remain open. Closing
+the last valid issue starts the next round. Preserve earlier results so the final clean round is visible.
 
 Use this short evidence block in the repository's PR template. Redact personal paths, accounts and secrets.
 
@@ -114,12 +135,13 @@ Reproduction and unchanged control:
 Base or disabled result / head or enabled result:
 Release commands, results, skips and reasons:
 Client build, exact steps and observations:
-Independent reviews, fixes and retests:
+Review rounds (commit, findings per pass, fixes and retests, final clean round):
 Dependencies, remaining unknowns and verification gaps:
 ```
 
-Before publishing, confirm the PR is still open and its head matches the tested commit. Give the author one
-consolidated review. If any change, clarification or required evidence is outstanding, request it explicitly.
+**When reviewing someone else's PR**, confirm the PR is still open and its head matches the tested commit
+before posting. Give the author one consolidated review. If any change, clarification or required evidence
+is outstanding, request it explicitly.
 Reserve approval and any ready label for a verified head with passing checks, no conflicts, unresolved
 threads or remaining requests. Follow local permissions for labels. Re-review when explicitly requested.
 
@@ -130,8 +152,8 @@ through merge. Read review comments, bot warnings and maintainer commits, includ
 comment. Check the landed result even if the PR was approved.
 
 1. For each request, identify the missed assumption and which check should have caught it. Add a failing
-   example, fix sibling paths and reply with the fixing SHA and retest result. Request another review when
-   all feedback is accounted for.
+   example, fix sibling paths and repeat the full loop before pushing. Reply with the fixing SHA and
+   retest result. Request another review when all feedback is accounted for.
 2. Inspect each maintainer patch with `git show <commit>`. For a normal merge compare your submitted head
    with the final PR head. For a squash or rebase compare the landed patch against its own parent or base
    with your submitted diff. Separate unrelated upstream changes. Preserve maintainer edits.
