@@ -75,6 +75,7 @@ $env:ROBOT_LOCK_OWNER = "<task>"   # or auto_run.py ... --owner <task>
 python robot/auto_run.py <scenario>
 powershell -File robot/client-lock.ps1 release -Owner <task>
 powershell -File robot/client-lock.ps1 status
+# Each lock directory contains an exclusive claim file and owner.txt.
 powershell -File robot/idle-locks.ps1 -Minutes 30   # agent clients held that long with no game running on them
 ```
 

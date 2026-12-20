@@ -28,7 +28,7 @@ if ($cfg.clients.user) { $clients['user'] = $cfg.clients.user }
 foreach ($p in $cfg.clients.agents.PSObject.Properties) { if ($p.Value) { $clients[$p.Name] = $p.Value } }
 if (-not ($clients.Keys | ? { $_ -ne 'user' })) { throw "no agent clients: list them under [clients.agents] in devtools.toml" }
 New-Item -ItemType Directory -Force $dir | Out-Null
-function LockOf($k) { Join-Path $dir "client-$k.lock" }   # a directory: New-Item fails atomically if it exists
+function LockOf($k) { Join-Path $dir "client-$k.lock" }
 function Holder($k) { $i = Join-Path (LockOf $k) 'owner.txt'; if (Test-Path $i) { "$(Get-Content $i -TotalCount 1)".Trim() } }
 function Log($m) { "$(Get-Date -Format s) pid $PID ppid $((Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId) $m" | Add-Content (Join-Path $dir 'client-lock.log') }
 function Point($checkout, $target) {
@@ -67,6 +67,8 @@ switch ($Action) {
       if ($agent -and (Test-Path $max) -and @($clients.Keys | ? { $_ -ne 'user' -and (Holder $_) }).Count -ge [int](Get-Content $max -Raw)) { $keys = @() }
       foreach ($k in $keys) {
         try { New-Item -ItemType Directory (LockOf $k) -ErrorAction Stop | Out-Null } catch { continue }
+        # Concurrent New-Item calls can both succeed. Only the exclusive creator may publish an owner.
+        try { [IO.File]::Open((Join-Path (LockOf $k) 'claim'), 'CreateNew').Close() } catch [IO.IOException] { continue }
         "$Owner since $(Get-Date -Format s)" | Set-Content -Encoding utf8 (Join-Path (LockOf $k) 'owner.txt')
         if ($Checkout) {
           try { Point $Checkout $clients[$k] } catch { Remove-Item -Recurse -Force (LockOf $k); throw }  # no lock without a client

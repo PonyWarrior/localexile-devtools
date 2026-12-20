@@ -22,6 +22,7 @@ these tools don't handle yet.
   python stacks/monitor.py --self-check
   node --check tracker/run-watch.mjs
   node tracker/test_watch.mjs
+  python robot/test_client_lock.py
   ```
   (`tracker/watch.js` is a function body run by the OpenCode automation, so `node --check` cannot check it alone;
   `test_watch.mjs` runs it offline.)
