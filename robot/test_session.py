@@ -128,8 +128,6 @@ for stage in ("construct", "enter", "fixed", "native"):
             robot.Robot.wait_ready(r, 0)
         except robot.RobotError as e:
             assert "60 s" in str(e) and target.called
-        else:
-            raise AssertionError(stage)
             assert r.control is None
             try:
                 robot.Robot.start(r)
@@ -137,6 +135,8 @@ for stage in ("construct", "enter", "fixed", "native"):
                 assert "worker still running" in str(pending)
             else:
                 raise AssertionError("restart during pending readiness")
+        else:
+            raise AssertionError(stage)
         finally:
             replacement = Mock()
             r.control, r.pid = replacement, 202
