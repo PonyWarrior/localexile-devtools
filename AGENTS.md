@@ -7,6 +7,9 @@ disagree, the core repo wins. Paths below are relative to this repo; settings li
 
 ## Workflow
 
+Before each push, follow the [PR review guide](review/AGENTS.md). Keep your review notes through merge.
+After a change request or a maintainer edit, add a regression check for what your review missed.
+
 - **Claim an issue before working on it.** Check that nobody is assigned and no open PR covers it
   (`python tracker/shortlist.py` lists candidates, but it cannot see claims made only in comments: read the last
   comments and search open PRs for the subject). Claim it with a comment first, before analysis, code or a worktree;

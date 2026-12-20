@@ -10,7 +10,8 @@ Testing and monitoring tools for [LocalExile](https://github.com/LocalExile/Loca
   test that finds how many stacks your machine can run.
 - **Tracker starter kit** (`tracker/`): an unassigned-issue shortlist, a watcher that reports new comments, reviews and
   CI results on your issues and PRs, and an upstream sync that warns when new commits touch your work branches.
-- **`AGENTS.md`**: working practices and hard-won lessons for contributors and their AI agents.
+- **[Contributor practices](AGENTS.md)** and a **[PR review guide](review/AGENTS.md)** for Core, ClientExtender
+  and Mods. Use the guide before each push and after maintainers change your PR.
 
 Works out of the box with one game client. Running several agents with their own client copies is optional (see
 [Multi-client mode](#multi-client-mode-optional)).
