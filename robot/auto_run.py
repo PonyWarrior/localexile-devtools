@@ -64,14 +64,18 @@ def run(name, variant="on", only=None, keep_going=False):
     owned = False  # finish() only after this run passed the lock and stack checks (it restores client/checkout files)
     try:
         try:
+            t_setup = time.monotonic()
             r.preflight()  # lock owner + no stack on the checkout, before prepare() edits anything
             owned = True
             if hasattr(sc, "prepare"):  # before the stack starts, e.g. a mod off from login on
                 sc.prepare(r, variant)
+            r.full_render = getattr(sc, "FULL_RENDER", False)
             r.start()
+            report["render_ms"] = r.render_ms
             r.login(getattr(sc, "CHARACTER", None))
             if hasattr(sc, "setup"):
                 sc.setup(r, variant)
+            report["setup_s"] = round(time.monotonic() - t_setup, 1)
         except Exception as e:
             log("SETUP FAILED", repr(e))
             report["result"] = "setup failed: " + repr(e)
@@ -133,7 +137,13 @@ def run(name, variant="on", only=None, keep_going=False):
             except Exception as e:
                 log("teardown failed", repr(e))
     finally:
-        r.stop()  # a no-op unless r.start() launched something
+        try:
+            r.stop()  # a no-op unless r.start() launched something
+        except Exception as e:
+            owned = False
+            code = max(code, 1)
+            report["result"] = "shutdown failed: " + repr(e)
+            log(report["result"], "restoration skipped, keep the lock for recovery")
         if owned and hasattr(sc, "finish"):  # after the stack stopped, e.g. put back a seeded database
             try:
                 sc.finish(r, variant)
@@ -195,6 +205,10 @@ def main():
                         res.append(l.rstrip())
                 p.wait()
                 codes.append(p.returncode); results.append(f"{v} {res[-1][8:] if res else 'exit ' + str(p.returncode)}")
+                if serial and (not res or res[-1].startswith("result: shutdown failed:")):
+                    print("Stopping serial A/B because shutdown was not confirmed.", flush=True)
+                    codes.append(1)
+                    break
         except BaseException:  # Ctrl+C reached the children too: keep their pipes open until their cleanup is done
             for v, p in procs.items():
                 for l in p.stdout:

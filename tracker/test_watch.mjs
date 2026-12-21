@@ -83,4 +83,54 @@ assert.ok(urls.some(u => u.includes("/check-runs")));
 urls = [];
 await run({ runs: 1, items: { 5: { ...old, updated: "p" } } });
 assert.ok(!urls.some(u => u.includes("/check-runs")));
+// Merge follow-up and overlapping repository searches.
+const merged = { ...pr, state: "closed", user: { login: "Me" }, pull_request: { merged_at: new Date(now).toISOString() } };
+let result = merged, extra = [];
+const commit = (sha, login, message) => ({ sha, author: { login }, commit: { message } });
+globalThis.fetch = async url => {
+  urls.push(url);
+  const body = url.includes("/search/issues") ? { items: url.includes("involves") ? [result] : [result, item(6, "a")] }
+    : url.endsWith("/pulls/5") ? { merged: true, merged_at: merged.pull_request.merged_at, merge_commit_sha: "merge", head: { sha: "original" } }
+    : url.includes("/check-runs") ? { check_runs: [] } : url.includes("/actions/runs") ? { workflow_runs: [] }
+    : url.includes("/pulls/5/commits?") ? [commit("original", "me", "start"), commit("edit", "other", "review")]
+    : url.includes("/commits?since=") ? [commit("merge", "other", "#5"), commit("next", "other", "#5 follow-up"),
+      commit("skip", "other", "#50"), commit("self", "me", "#5"), ...extra] : [];
+  return { ok: true, json: async () => body };
+};
+out = await watch({ state: { runs: 1, items: { 5: { ...old } } }, args: { user: "me", watchRepos: ["org/repo"] } });
+assert.ok(out.state.items[6]);
+assert.equal(out.state.follow.length, 1);
+assert.match(out.send.prompt, /edit by other/);
+assert.match(out.send.prompt, /git diff original merge/);
+assert.match(out.send.prompt, /next by other/);
+assert.doesNotMatch(out.send.prompt, /(merge|skip|self) by/);
+now += 3600000;
+out = await run(out.state);
+assert.equal(out.send, undefined);
+now += 7 * 864e5;
+out = await run(out.state);
+assert.deepEqual(out.state.follow, []);
+out = await watch({ state: out.state, args: { user: "me" } }, {});
+assert.ok(Array.isArray(out.state.items[5]));
+out = await run(out.state);
+assert.equal(out.state.items[5].merged, true);
+assert.equal(out.send, undefined);
+// Detail sees the merge before the search index does.
+result = { ...pr, user: merged.user };
+merged.pull_request.merged_at = new Date(now).toISOString();
+extra = Array.from({ length: 5 }, (_, i) => commit("extra" + i, "other", "#5"));
+out = await run({ runs: 2, items: { 5: { ...old } } });
+assert.match(out.send.prompt, /MERGED/);
+assert.equal(out.state.follow.length, 1);
+assert.equal(out.state.follow[0].since, merged.pull_request.merged_at);
+assert.equal(out.state.follow[0].seen.length, 5);
+assert.doesNotMatch(out.send.prompt, /extra4/);
+result = merged;
+now += 3600000;
+out = await run(out.state);
+assert.doesNotMatch(out.send.prompt, /MERGED|extra3/);
+assert.match(out.send.prompt, /extra4/);
+assert.equal(out.state.follow.length, 1);
+now += 3600000;
+assert.equal((await run(out.state)).send, undefined);
 console.log("test_watch: ok");

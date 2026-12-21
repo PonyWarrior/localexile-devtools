@@ -13,6 +13,14 @@ everything else, keybinds included, stays at the client's defaults, which the sc
 keeps nothing from earlier runs. It logs in with `[game] account` /
 password / `character`. Clients are capped to `[robot] fps` (default 30) in and out of focus; set `ROBOT_FPS=<n>`
 (0 = uncapped) or `Robot.start(fps=...)` for a test that needs another rate.
+Use `ROBOT_CONFIG=vsync=On;resolution_width=1600` to override existing settings in the session copy.
+The frame cap takes precedence.
+
+On LECE builds supporting render throttling, `ROBOT_MODE=1` requests a frame every 500 ms and 33 ms idle sleep.
+Explicit `LECE_RENDER_INTERVAL_MS` and `LECE_IDLE_SLEEP_MS` values take precedence. When the native log confirms
+throttling, `report.json` records the interval as `render_ms` and screenshots wait that interval plus 50 ms.
+For timing or animation tests set `FULL_RENDER = True` in the scenario or `ROBOT_FULL_RENDER=1` in the environment
+to clear both settings. The default does not request throttling.
 
 A robot and your own stack on the default ports can run at the same time only from different checkouts (e.g. the robot
 on a `git worktree`): `start()` refuses while any stack, yours or another robot's, runs in its checkout.
@@ -73,15 +81,18 @@ When several agents run robots on one machine, give each its own copy of the gam
 powershell -File robot/client-lock.ps1 take -Owner <task> -Checkout <checkout>   # points <checkout>\Client at a free agent client
 $env:ROBOT_LOCK_OWNER = "<task>"   # or auto_run.py ... --owner <task>
 python robot/auto_run.py <scenario>
-powershell -File robot/client-lock.ps1 release -Owner <task>
+if ($LASTEXITCODE -eq 0) {
+    powershell -File robot/client-lock.ps1 release -Owner <task>
+} # On failure, keep the lock until you confirm shutdown and restoration.
 powershell -File robot/client-lock.ps1 status
+# Each lock directory contains an exclusive claim file and owner.txt.
 powershell -File robot/idle-locks.ps1 -Minutes 30   # agent clients held that long with no game running on them
 ```
 
 `take` again under the same owner reuses its client. In `lock_dir`: `client-max.txt` caps how many agent clients are
 held at once, `client-reserve.txt` hands the next free client to the owner named in it, `robots-paused.flag` stops
 all agent takes (waiting ones keep waiting) and makes `auto_run.py` refuse to start (exit 2), and `client-lock.log` records every take/release with PID and parent PID.
-Release the client before an agent's turn ends: a lock held by an agent that has stopped blocks every other agent.
+After confirmed shutdown and restoration, release the client promptly: a lock held by an agent that has stopped blocks every other agent.
 
 The robot then refuses any client that is not an agent client whose lock `<owner>` holds (`lock_dir/client-<name>.lock\owner.txt`).
 It checks before `start()`, every `request`/`chat`/`rpc`, key, typed text, click, and `stop()`. `[robot] max_agent_stacks`
@@ -90,6 +101,16 @@ caps how many robot stacks run at once (measure it with `stacks/loadtest.py`; 0 
 `stop()` does nothing unless this Robot's `start()` launched something; then it runs `live.ps1 -Agent -Stop` and kills
 only its own client PID and the GameServer PIDs recorded right after its servers started (processes whose
 `GameServer.X.dll`/`.exe` lies under exactly this checkout).
+
+## Session startup
+
+The robot refreshes the session gateway list from the selected client before launch, including copies on another
+drive. Launch and the wait for the native menu share a 60-second deadline. Older checkouts without a readiness signal
+and runs with `ROBOT_READY=fixed` use the original ten-second delay within that budget. Reports include `setup_s`
+through successful scenario setup.
+Shutdown waits up to 30 seconds for client and server processes to exit. If shutdown cannot be confirmed, the run
+fails and skips restoring `stack.json` and calling `finish()`. Serial A/B stops before the next variant.
+Keep the lock until you verify exit and restore files.
 
 ## Backends
 

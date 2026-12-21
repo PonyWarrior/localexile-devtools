@@ -11,7 +11,7 @@ Library (used by auto_run.py) and a small CLI:
 Settings: devtools.toml (see devtools.example.toml). In multi-client mode ([clients] lock = true) everything but the
 offline commands needs ROBOT_LOCK_OWNER = the -Owner holding the client-lock.ps1 lock of <checkout>\\Client.
 """
-import ctypes, ctypes.wintypes as W, http.client, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time
+import copy, ctypes, ctypes.wintypes as W, http.client, json, os, queue, re, secrets, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -220,10 +220,43 @@ def port_listening(port):
         return s.connect_ex(("127.0.0.1", int(port))) == 0
 
 
+def sync_gateway_list(checkout, folder):
+    """Refresh cross-drive copies without writing through a stale hard link."""
+    src = checkout / "Client" / "gateway_list.txt"
+    dst = folder / src.name
+    folder.mkdir(parents=True, exist_ok=True)
+    if dst.exists() and (src.samefile(dst) or src.read_bytes() == dst.read_bytes()):
+        return
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
+        tmp = Path(f.name)
+    try:
+        shutil.copy2(src, tmp)
+        tmp.replace(dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def render_settings(env, full_render):
+    if full_render or env.get("ROBOT_FULL_RENDER") == "1":
+        env.pop("LECE_RENDER_INTERVAL_MS", None)
+        env.pop("LECE_IDLE_SLEEP_MS", None)
+    elif env.get("ROBOT_MODE") == "1":
+        env.setdefault("LECE_RENDER_INTERVAL_MS", "500")
+        env.setdefault("LECE_IDLE_SLEEP_MS", "33")
+
+
 def capped_config(src, fps, out):
     """Copy of the client settings file `src` with the frame cap set to `fps` (0 = no cap) in and out of focus."""
     on = "true" if fps else "false"
-    values = {"framerate_limit_enabled": on, "background_framerate_limit_enabled": on}
+    values = {}
+    for pair in os.environ.get("ROBOT_CONFIG", "").split(";"):
+        if not pair:
+            continue
+        key, sep, value = pair.partition("=")
+        if not sep or not key or pair.splitlines() != [pair]:
+            raise RobotError("ROBOT_CONFIG expects semicolon-separated key=value pairs on one line")
+        values[key] = value
+    values.update(framerate_limit_enabled=on, background_framerate_limit_enabled=on)
     if fps:
         values.update(framerate_limit=str(fps), background_framerate_limit=str(fps))
     lines = Path(src).read_text(encoding="utf-8-sig").splitlines()
@@ -231,7 +264,8 @@ def capped_config(src, fps, out):
         key = line.split("=", 1)[0].strip()
         if key in values:
             lines[i] = f"{key}={values.pop(key)}"
-    assert not values, f"{src} lacks {sorted(values)}"
+    if values:
+        raise RobotError(f"{src} lacks {sorted(values)}")
     Path(out).write_text("\n".join(lines) + "\n", encoding="utf-8")
     return Path(out)
 
@@ -272,9 +306,13 @@ class Robot:
         self.run_dir = Path(run_dir) if run_dir else None
         self.log = log
         self.owner = owner or os.environ.get(LOCK_OWNER_ENV, "")
+        self._pending_ready = None
         self.started = False  # set once start() launches anything: stop() does nothing before that
         self.server_pids = []  # GameServer* PIDs this run started (stop() kills these, never by name or path)
         self.pid = None
+        self.launch_pending = False
+        self.full_render = False
+        self.render_ms = 0
         self.hwnd = None
         self.control = None
         self.lece = None  # Lece once the client answered as LECE 1.5+ (backend auto/lece), else None: window backend
@@ -361,6 +399,8 @@ class Robot:
         """fps: frame cap (foreground and background), default env ROBOT_FPS else [robot] fps; 0 = uncapped."""
         if BACKEND not in BACKENDS:
             raise RobotError(f"backend {BACKEND!r} (ROBOT_BACKEND or [robot] backend): use one of {', '.join(BACKENDS)}")
+        if self._pending_ready and self._pending_ready.is_alive():
+            raise RobotError("previous client readiness worker still running")
         self.preflight()
         self.started = True
         sj = self.checkout / "data" / "stack.json"
@@ -372,13 +412,10 @@ class Robot:
         # live.ps1 only warns when a module or mod fails to build, and the Gateway then loads that project's old dll:
         # the run would test stale code.
         if "did not build" in r.stdout + r.stderr:
-            self.stop()
             raise RobotError("a module or mod did not build, the run would use its old binaries: "
                              + next(l for l in (r.stdout + r.stderr).splitlines() if "did not build" in l))
         folder = self.checkout / "data" / "clients" / SESSION
-        folder.mkdir(parents=True, exist_ok=True)
-        if not (folder / "gateway_list.txt").exists():  # live.ps1 hard-links it, which fails across drives
-            shutil.copy2(self.checkout / "Client" / "gateway_list.txt", folder / "gateway_list.txt")
+        sync_gateway_list(self.checkout, folder)
         if fps is None:
             fps = int(os.environ.get("ROBOT_FPS", CFG["robot"]["fps"]))
         config = capped_config(config, fps, folder / "seed_Config.ini")
@@ -386,6 +423,7 @@ class Robot:
                    Game_CLIENT_SEED_CONFIG=str(config),
                    NATIVEMODS_LOG_PATH=str(self.logs["native"]), NATIVEMODS_MANAGED_LOG_PATH=str(self.logs["managed"]))
         env.pop("Game_CLIENT_NULLIFIER", None)
+        render_settings(env, self.full_render)
         for k in CTL_ENV:  # an inherited one would open a control plane (and a token file) the robot does not own
             env.pop(k, None)
         lece = None
@@ -402,8 +440,13 @@ class Robot:
         if lece:
             env.update(LECE_CTL_PORT=str(lece.base.rsplit(":", 1)[1]), LECE_CTL_TOKEN=lece.token)
         self.mark()
-        r = subprocess.run([sys.executable, "scripts/dev/client_control.py", "game:open", "--session", SESSION],
-                           capture_output=True, text=True, env=env, errors="replace")
+        self.launch_pending = True  # a failed launch can leave a client running without returning its PID
+        launched = time.monotonic()
+        try:
+            r = subprocess.run([sys.executable, "scripts/dev/client_control.py", "game:open", "--session", SESSION],
+                               capture_output=True, text=True, env=env, errors="replace", timeout=60)
+        except subprocess.TimeoutExpired as e:
+            raise RobotError("game:open timed out after 60 s without a confirmed PID") from e
         res = json.loads(r.stdout.strip().splitlines()[-1])
         if not res.get("ok"):
             hint = ("; with LECE 1.6.0 on 3.29.3d this can be an older client-control.js: check it with "
@@ -411,16 +454,86 @@ class Robot:
                     ) if "Unsupported client" in str(res) else ""
             raise RobotError("game:open failed: " + str(res)[:600] + hint)
         self.pid = res["result"]["pid"]
-        self.control = self.cc.ClientControl(SESSION).__enter__()
+        if not self.pid:
+            raise RobotError("game:open returned no PID")
+        self.launch_pending = False
+        self.wait_ready(launched)
         if os.environ.get("ROBOT_NOFRAME_RETRY") != "0":  # "0": the old fail-at-once behaviour (A/B)
             patient_rpc(self.control, self.log, self.check_alive)
-        for _ in range(20):
-            self.sink()
-            time.sleep(0.5)
-        self.log(f"client pid {self.pid}, window {self.hwnd}")
         if lece:
             self.connect_lece(lece)
+        intervals = self.grep("native", r"\[PERF\] LECE_RENDER_INTERVAL_MS=(\d+) .* on")
+        self.render_ms = int(intervals[-1]) if intervals else 0
         self.focus()  # also with LECE: its "char" input is dropped unless the client thinks it has focus
+
+    def wait_ready(self, launched=None):
+        t0 = time.monotonic() if launched is None else launched
+        deadline = t0 + 60  # game:open can itself wait for native readiness
+        timeout = "client did not reach its login screen within 60 s of game:open"
+        # Keep window lookup tied to this launch even if a blocked call returns after stop().
+        launch = copy.copy(self)
+        result = queue.SimpleQueue()
+        decided = threading.Event()
+        accepted = False
+
+        def check_time():
+            if decided.is_set() or time.monotonic() >= deadline:
+                raise RobotError(timeout)
+
+        def poll():
+            manager = None
+            entered = False
+            try:
+                check_time()
+                if launched is not None:
+                    launch.hwnd = None
+                    manager = launch.cc.ClientControl(SESSION)
+                    check_time()
+                    launch.control = manager.__enter__()
+                    entered = True
+                    check_time()
+                fixed = os.environ.get("ROBOT_READY") == "fixed" or not hasattr(launch.control, "ready")
+                remaining = 20  # old 10 s wait for older checkouts and A/B
+                while remaining:
+                    check_time()
+                    launch.sink()
+                    check_time()
+                    if fixed:
+                        remaining -= 1
+                    else:
+                        try:
+                            launch.control.ready(timeout=0)
+                            break
+                        except TimeoutError:
+                            pass
+                    time.sleep(min(0.5 if fixed else 0.25, max(0, deadline - time.monotonic())))
+                result.put(None)
+                decided.wait()  # only the caller can transfer ownership to stop()
+            except Exception as e:
+                result.put(e)
+            finally:
+                if manager is not None and not accepted:
+                    if entered:
+                        manager.__exit__(None, None, None)
+                    else:
+                        manager.close()
+
+        worker = threading.Thread(target=poll, daemon=True)
+        worker.start()
+        try:
+            error = result.get(timeout=max(0, deadline - time.monotonic()))
+            check_time()
+            if error:
+                raise error
+            self.control, self.hwnd = launch.control, launch.hwnd
+            accepted = True
+        except queue.Empty:
+            raise RobotError(timeout) from None
+        finally:
+            if not accepted:
+                self._pending_ready = worker
+            decided.set()
+        self.log(f"client pid {self.pid}, window {self.hwnd}, ready {time.monotonic() - t0:.1f} s after game:open")
 
     def lece_port(self):
         """This stack's port base (data\\stack.json, written by live.ps1 -Agent) + [robot] lece_port_offset."""
@@ -636,12 +749,32 @@ class Robot:
         self.overlay_cmd_unsafe = None
         try:
             self.own()
-            self.ps("-Agent", "-Stop", "-Session", SESSION)  # this checkout's launchers/wrappers; its stack is ours
+            stopped = self.ps("-Agent", "-Stop", "-Session", SESSION).returncode == 0
             time.sleep(3)
-        except RobotError as e:
+        except (RobotError, OSError) as e:
+            stopped = False
             self.log(f"stop: {e}; killing only the PIDs this run started")
-        for pid in ([self.pid] if self.pid else []) + self.server_pids:
+        pids = ([self.pid] if self.pid else []) + self.server_pids
+        for pid in pids:
             subprocess.run(["taskkill", "/f", "/t", "/pid", str(pid)], capture_output=True)
+        # taskkill may return while the client or Gateway still holds files needed by finish().
+        import psutil
+        deadline = time.monotonic() + 30
+        for pid in pids:
+            try:
+                psutil.Process(pid).wait(timeout=max(0, deadline - time.monotonic()))
+            except psutil.NoSuchProcess:
+                pass
+            except psutil.Error as e:
+                raise RobotError(f"could not confirm exit of PID {pid}: {e}") from e
+        if self.launch_pending:
+            raise RobotError("client launch returned no confirmed PID")
+        if not stopped or self.own_servers():
+            raise RobotError("could not confirm stack shutdown")
+        if self._pending_ready:
+            self._pending_ready.join(timeout=0.1)
+            if self._pending_ready.is_alive():
+                raise RobotError("client readiness worker still running")
         self.restore_stack_json()
         self.started = False
 
@@ -787,6 +920,9 @@ class Robot:
         of the background window. hwnd/flags: PrintWindow of another window (e.g. flags=2: a dialog with its frame)."""
         if self.lece and hwnd is None:
             self.ensure_overlay_hidden()
+        if self.render_ms and hwnd is None:
+            time.sleep(self.render_ms / 1000 + 0.05)
+        if self.lece and hwnd is None:
             # with the overlay mod the overlay layer also draws its HUD strip (top right) and toasts while hidden
             img = self.lece.screenshot(bool(CFG["robot"]["lece_overlay_in_shots"]) and not self.overlay_mod)
             # /input x, y are client coordinates: keep shots (refs, locate, click_ref) in the same space

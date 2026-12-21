@@ -13,6 +13,10 @@ const ME = args.user, ORG = args.org || "LocalExile", MAIN = args.mainRepo || "L
 if (!ME) throw new Error("args.user (your GitHub login) is required");
 // args.seed carries the old state over when the automation is recreated to change its code.
 const st = (input && input.state) || (args.seed && args.seed.items ? args.seed : null) || { items: {} };
+// Read both older object seeds and compact automation state.
+for (const [k, v] of Object.entries(st.items)) {
+  if (Array.isArray(v)) st.items[k] = { updated: v[0], state: v[1], labels: v[2], assignees: v[3], checks: v[4], merged: !!v[5] };
+}
 const runs = st.runs || 0;  // runs before this one: 0 = first sight, which reports nothing old
 st.runs = runs + 1;
 const get = async (p) => {
@@ -34,7 +38,17 @@ const due = new Map((st.deferred || []).map((k, i) => [k, i])), quiet = new Set(
 // Main-repo items are keyed by bare number; other repos by "owner/repo#n".
 const repoOf = it => it.repository_url.split("/repos/")[1], keyOf = it => repoOf(it) === MAIN ? String(it.number) : `${repoOf(it)}#${it.number}`;
 const search = await get(`/search/issues?q=${encodeURIComponent(`org:${ORG} ${EXTRA.map(r => `repo:${r} `).join("")}involves:${ME}`)}&per_page=100`);
+if (args.watchRepos?.length) {
+  const query = args.watchRepos.map(r => `repo:${r}`).join(" ");
+  const watched = await get(`/search/issues?q=${encodeURIComponent(query)}&per_page=100`);
+  const seen = new Set(search.items.map(keyOf));
+  search.items.push(...watched.items.filter(it => !seen.has(keyOf(it))));
+}
 const events = [];
+const author = c => c.author?.login || c.commit.author.name;
+const summary = c => `${c.sha.slice(0, 9)} by ${author(c)}: ${short(c.commit.message.split("\n")[0]).slice(0, 80)}`;
+const mine = login => login?.toLowerCase() === ME.toLowerCase();
+const follow = st.follow = (st.follow || []).filter(w => Date.now() - Date.parse(w.since) < 7 * 864e5);
 for (const it of [...search.items].sort((a, b) => (due.get(keyOf(a)) ?? due.size) - (due.get(keyOf(b)) ?? due.size))) {
   const REPO = repoOf(it), n = it.number, isPr = !!it.pull_request, key = keyOf(it);
   if (Date.now() - t0 > BUDGET) { late.push(key); continue; }
@@ -59,9 +73,11 @@ for (const it of [...search.items].sort((a, b) => (due.get(keyOf(a)) ?? due.size
   // CI status does not bump updated_at, so poll checks for open PRs: every other run (3 calls per PR against
   // the 60/h unauthenticated limit), and at once when the PR changed or is new. A deferred PR is always polled when
   // reached (it may have missed its turn; a few calls more, which is simpler than tracking which turn it missed).
-  if (isPr && it.state === "open" && (!prev || prev.updated !== cur.updated || runs % 2 === 0 || due.has(key))) {
-    const pr = await get(`/repos/${REPO}/pulls/${n}`);
-    cur.merged = pr.merged;
+  let pr;
+  if (isPr && !cur.merged && it.state === "open" && (!prev || prev.updated !== cur.updated || runs % 2 === 0 || due.has(key))) {
+    pr = await get(`/repos/${REPO}/pulls/${n}`);
+  }
+  if (pr && !pr.merged) {
     const cr = await get(`/repos/${REPO}/commits/${pr.head.sha}/check-runs?per_page=100`);
     const pending = cr.check_runs.filter(r => r.status !== "completed").length;
     // A push triggers duplicate runs of a check; the cancelled ones are noise when another run of that check exists.
@@ -73,7 +89,21 @@ for (const it of [...search.items].sort((a, b) => (due.get(keyOf(a)) ?? due.size
     const waiting = wr.workflow_runs.filter(r => r.conclusion === "action_required").map(r => r.name);
     cur.checks = `${pr.head.sha.slice(0, 7)} ${pending ? `${pending} pending` : failed.length ? `FAILED: ${failed.join(", ")}` : "all passed"}${waiting.length ? `, awaiting maintainer approval: ${waiting.join(", ")}` : ""} ${pr.mergeable_state}`;
     if (prev && prev.checks !== cur.checks) lines.push(`checks: ${cur.checks}`);
-  } else if (isPr && prev && !prev.merged && it.pull_request.merged_at) { cur.merged = true; lines.push("MERGED"); }
+  }
+  const mergedAt = pr?.merged_at || it.pull_request?.merged_at;
+  if (mergedAt) cur.merged = true;
+  if (prev && !prev.merged && mergedAt) {
+    lines.push("MERGED");
+    if (mine(it.user?.login)) {
+      const commits = await get(`/repos/${REPO}/pulls/${n}/commits?per_page=100`);
+      const others = commits.filter(c => !mine(author(c)));
+      if (others.length) lines.push("Other authors before merge: " + others.slice(0, 8).map(summary).join("; "));
+      pr ??= await get(`/repos/${REPO}/pulls/${n}`);
+      const last = commits.filter(c => mine(author(c))).at(-1);
+      if (last && pr.merge_commit_sha) lines.push(`Compare: git diff ${last.sha} ${pr.merge_commit_sha}`);
+      follow.push({ repo: REPO, n, since: mergedAt, merge: pr.merge_commit_sha });
+    }
+  }
   st.items[key] = cur;
   if (lines.length && prev) events.push(`${ref} ${isPr ? "PR" : "issue"} "${it.title}" (${it.html_url}):\n  - ${lines.join("\n  - ")}`);
   else if (!prev && runs > 0 && !quiet.has(key)) {
@@ -81,6 +111,17 @@ for (const it of [...search.items].sort((a, b) => (due.get(keyOf(a)) ?? due.size
     const existing = it.comments ? (await get(`/repos/${REPO}/issues/${n}/comments?per_page=30`)).filter(c => c.user.login !== ME).map(c => `comment by ${c.user.login}: ${short(c.body)}`) : [];
     events.push(`${ref} ${isPr ? "PR" : "issue"} "${it.title}" (${it.html_url}): now tracked (${it.state})${existing.map(l => `\n  - ${l}`).join("")}`);
   }
+}
+// Skip the merge commit itself, which often names the PR.
+for (const w of follow) {
+  if (Date.now() - t0 > BUDGET || (w.checked != null && Date.now() - w.checked < 55 * 6e4)) continue;
+  const commits = await get(`/repos/${w.repo}/commits?since=${w.since}&per_page=50`);
+  const mentions = new RegExp("#" + w.n + "\\b");
+  const hits = commits.filter(c => c.sha !== w.merge && !mine(author(c)) && mentions.test(c.commit.message));
+  const fresh = hits.filter(c => !w.seen?.includes(c.sha)).slice(0, 5);
+  if (fresh.length) events.push(`${w.repo}#${w.n} mentioned after merge: ${fresh.map(summary).join("; ")}`);
+  w.seen = hits.filter(c => fresh.includes(c) || w.seen?.includes(c.sha)).map(c => c.sha);
+  w.checked = Date.now();
 }
 st.deferred = late;
 // Items deferred on first sight stay first sight (no "now tracked" flood) until a run reaches them.
@@ -97,6 +138,10 @@ if (args.syncAutomation && typeof tools !== "undefined" && tools && tools.automa
     if (fresh.length) events.push(`Upstream commits affecting work in progress:\n  - ${fresh.join("\n  - ")}`);
     st.syncSeen = [...seen, ...fresh].slice(-200);
   }
+}
+// Keep the shell state readable. Automation runners can have a small return-size limit.
+if (typeof tools !== "undefined" && tools) {
+  for (const [k, v] of Object.entries(st.items)) st.items[k] = [v.updated, v.state, v.labels, v.assignees, v.checks, +v.merged];
 }
 if (!events.length) return { state: st };  // a deferral alone does not wake the session
 if (late.length) events.push(`(${late.length} ${late.length === 1 ? "item" : "items"} not checked this run; the next run checks them first)`);

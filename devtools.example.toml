@@ -69,3 +69,5 @@ main_repo = "LocalExile/LocalExile"
 fork = ""
 # Repos outside `org` to watch too (e.g. a mod's own repo where you have a PR open): ["owner/repo", ...].
 extra_repos = []
+# Follow all issues and PRs in these repositories, even without your involvement.
+watch_repos = []

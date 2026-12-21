@@ -17,6 +17,15 @@ fork = "your-github-login/LocalExile"   # optional, for sync.ps1
 | `watch.js` + `run-watch.mjs` | Reports what changed on every issue/PR in `org` that involves you (authored, assigned, mentioned, commented, reviewed): new comments, reviews, code comments, labels, assignees, state, CI checks, merges. Prints nothing on the first run. | Node 18+ (no packages); unauthenticated GitHub API |
 | `sync.ps1` | Fast-forwards your fork's `main` on GitHub (if `fork` is set) and the local `main` ref of your core checkout, then prints `ALERT` lines for new upstream commits that touch files of a local work branch or mention its issue number. Never touches your working tree or checked-out branch. | Windows PowerShell, git, `gh` for the fork |
 
+Use `[tracker] watch_repos` (automation argument `watchRepos`) to follow every item in selected repositories.
+The involvement search and this separate search each cover up to 100 results. Overlapping items are checked once.
+
+When your tracked PR merges, the watcher lists other authors from the first 100 commits and suggests a diff from
+your last listed commit to the merge. For seven days it checks up to 50 recent default-branch commits about hourly
+when the budget permits. Mentions of the PR number by other authors are leads for review, not proof of a fix.
+
+Automation runs compact item records into arrays to save space. Both runners accept older object records.
+
 State lives next to the scripts (`watch-state.json`, `sync-state.json`, `shortlist.md`) and is git-ignored.
 
 ## Run by hand

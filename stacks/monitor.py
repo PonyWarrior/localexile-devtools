@@ -2,14 +2,14 @@
 [core] extra_checkouts from devtools.toml).
 
 python monitor.py [--port N]   (default [monitor] port, 8765) then open http://127.0.0.1:N/   (--self-check: offline test, then exit)
-Per checkout: its port block (data\\stack.json, else the default ports), which server ports answer, its GameServer*
+Per checkout: its port block (data\\stack.json, else the default ports), which server ports listen, its GameServer*
 processes and session clients (CPU, working set, commit, GPU memory, GPU %, 5 min history), each client's window
 (PrintWindow every 2 s, /shot/<pid>.jpg) and FPS / 1 % low (one PresentMon session, if [monitor] presentmon is set),
 plus machine totals and robot runs in progress. Robot clients with the optional overlay mod also show its drift, server
 tick and packets/s (written by robot.py; packets may be stale). The page shows running stacks as fixed 3x3 tiles. Starts and stops
 nothing. Listens on 127.0.0.1 only: the page shows screenshots of your game windows.
 """
-import atexit, ctypes, ctypes.wintypes as W, io, json, re, socket, subprocess, sys, threading, time
+import atexit, ctypes, ctypes.wintypes as W, io, json, re, subprocess, sys, threading, time
 from collections import deque
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -97,10 +97,9 @@ def overlay_telemetry(checkout, now=None):
             "packetsPerSec": p.get("packetsPerSec") if p.get("available") else None, "packetsMaybeStale": True}
 
 
-def answers(port):
-    with socket.socket() as s:
-        s.settimeout(0.15)
-        return s.connect_ex(("127.0.0.1", port)) == 0
+def listening_ports(connections):
+    return {c.laddr.port for c in connections if c.status == psutil.CONN_LISTEN
+            and c.laddr.ip in ("127.0.0.1", "0.0.0.0")}
 
 
 def parse_counters(text):
@@ -259,6 +258,7 @@ def under(path, root):
 
 def sample():
     cos = checkouts()
+    listening = listening_ports(psutil.net_connections("tcp4"))
     main = ROOT.resolve() if ROOT else None
     rows = {str(c): {"name": c.name + (" (main)" if c == main else ""), "path": str(c), "processes": []} for c in cos}
     other = []
@@ -308,7 +308,7 @@ def sample():
         r = rows[str(c)]
         base, ports = ports_of(c)
         r["portBase"] = base
-        r["ports"] = {k: {"port": v, "up": answers(v)} for k, v in ports.items()}
+        r["ports"] = {k: {"port": v, "up": v in listening} for k, v in ports.items()}
         r["up"] = all(r["ports"][k]["up"] for k in ("login", "gateway") if k in r["ports"])
         r["overlay"] = overlay_telemetry(c)
         # a default-port stack answers for every checkout without a block: only claim it with own servers
@@ -366,6 +366,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def self_check():
+    from types import SimpleNamespace
+
+    def connection(ip, port, status=psutil.CONN_LISTEN):
+        return SimpleNamespace(laddr=SimpleNamespace(ip=ip, port=port), status=status)
+
+    assert listening_ports([connection("127.0.0.1", 1), connection("0.0.0.0", 2),
+                            connection("192.0.2.1", 3), connection("127.0.0.1", 4, psutil.CONN_ESTABLISHED)]) == {1, 2}
     assert parse_counters('[{"i":"pid_12_luid_0x0_phys_0","v":1048576},{"i":"pid_12_luid_0x1_phys_0","v":1048576},'
                           '{"i":"_total","v":5}]') == {12: 2097152}
     assert parse_counters('{"i":"pid_7_luid_0_engtype_3D","v":12.5}') == {7: 12.5}

@@ -17,10 +17,13 @@ these tools don't handle yet.
   python devtools_config.py --self-check
   python robot/robot.py self-test
   python robot/test_lece.py
+  python robot/test_session.py
   node robot/test_client_control.cjs <your LocalExile checkout>
+  python stacks/test_loadtest.py
   python stacks/monitor.py --self-check
   node --check tracker/run-watch.mjs
   node tracker/test_watch.mjs
+  python robot/test_client_lock.py
   ```
   (`tracker/watch.js` is a function body run by the OpenCode automation, so `node --check` cannot check it alone;
   `test_watch.mjs` runs it offline.)
