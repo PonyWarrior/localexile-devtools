@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { filterTrackerBody } from "./filter-watch.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const execOpts = { encoding: "utf8", windowsHide: true };
@@ -23,4 +24,14 @@ const AsyncFunction = (async () => {}).constructor;
 const watch = new AsyncFunction("input", "tools", body);
 const out = await watch({ state, args: { user: t.github_user, org: t.org, mainRepo: t.main_repo, extraRepos: t.extra_repos, watchRepos: t.watch_repos, token, budgetMs: Infinity } }, undefined);
 writeFileSync(stateFile, JSON.stringify(out.state, null, 1));
-if (out.send) console.log(out.send.prompt);
+if (out.send) {
+  const raw = out.send.prompt;
+  const prefix = `[issue tracker] Changes on tracked ${t.org} items:\n`;
+  const bodyText = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
+  const [eventsPart, ...rest] = bodyText.split("\n\nReview each ");
+  const filtered = await filterTrackerBody(eventsPart, { user: t.github_user, token });
+  if (filtered.body.trim()) {
+    const suffix = rest.length ? `\n\nReview each ${rest.join("\n\nReview each ")}` : "";
+    console.log((raw.startsWith(prefix) ? prefix : "") + filtered.body + suffix);
+  }
+}
