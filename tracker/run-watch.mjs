@@ -29,7 +29,7 @@ if (out.send) {
   const prefix = `[issue tracker] Changes on tracked ${t.org} items:\n`;
   const bodyText = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
   const [eventsPart, ...rest] = bodyText.split("\n\nReview each ");
-  const filtered = await filterTrackerBody(eventsPart, { user: t.github_user, token });
+  const filtered = await filterTrackerBody(eventsPart, { user: t.github_user, token, config: t.filter });
   if (filtered.body.trim()) {
     const suffix = rest.length ? `\n\nReview each ${rest.join("\n\nReview each ")}` : "";
     console.log((raw.startsWith(prefix) ? prefix : "") + filtered.body + suffix);

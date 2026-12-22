@@ -21,7 +21,10 @@ DEFAULTS = {
     "monitor": {"port": 8765, "presentmon": ""},
     "loadtest": {"max": 6, "worktree_root": "", "out_dir": "stacks/loadtest-results"},
     "tracker": {"github_user": "", "org": "LocalExile", "main_repo": "LocalExile/LocalExile", "fork": "",
-                "extra_repos": [], "watch_repos": []},
+                "extra_repos": [], "watch_repos": [],
+                "filter": {"enabled": True, "ignore_self": True, "ignore_bots": True, "ignore_label_only": True,
+                           "ignore_pending_checks": True, "ignore_checks_on_others": True,
+                           "ignore_updated_without_review_request": True, "drop_patterns": []}},
 }
 PATHS = [("core", "checkout"), ("core", "extra_checkouts"), ("robot", "checkout"), ("robot", "runs_dir"),
          ("clients", "user"), ("clients", "agents"), ("clients", "lock_dir"), ("monitor", "presentmon"),

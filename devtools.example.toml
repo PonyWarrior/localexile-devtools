@@ -71,3 +71,15 @@ fork = ""
 extra_repos = []
 # Follow all issues and PRs in these repositories, even without your involvement.
 watch_repos = []
+
+# Optional notification noise filter used by tracker/run-watch.mjs. Toggle any rule or add regexes.
+[tracker.filter]
+enabled = true
+ignore_self = true
+ignore_bots = true
+ignore_label_only = true
+ignore_pending_checks = true
+ignore_checks_on_others = true
+ignore_updated_without_review_request = true
+# Extra regex strings matched against individual event lines (e.g. ["^comment by .*: WIP"]).
+drop_patterns = []

@@ -65,12 +65,12 @@ If the scan fails, the next run retries from the previous checkpoint.
 
   On Linux/macOS, schedule `node tracker/run-watch.mjs` via `cron` every 10–15 minutes and `sync.ps1` every 30
   minutes. Keep the watcher at 10 minutes or slower.
-- **Noise filtering (`filter-watch.mjs`):** `run-watch.mjs` filters out non-actionable churn before printing so
-  downstream notification hooks stay quiet when nothing needs attention: self-triggered `updated (no new comments...)`
-  events (unless a formal review request for `github_user` is active on GitHub, which is surfaced as
-  `review requested for <user>`), `[bot]` comments (e.g. `github-actions[bot]`), label-only swaps, and `pending` or
-  `all passed blocked|dirty|unknown|behind` check noise. CI failures (`FAILED:`), human comments/reviews, merges, and
-  sync alerts are always kept. Run `node tracker/test_filter.mjs` to test offline.
+- **Configurable noise filtering (`filter-watch.mjs`):** `run-watch.mjs` passes output through `filter-watch.mjs`
+  using `[tracker.filter]` in `devtools.toml` (all toggles default to `true`, or set `enabled = false` to disable):
+  `ignore_self`, `ignore_bots`, `ignore_label_only`, `ignore_pending_checks`, `ignore_checks_on_others` (keeps CI
+  passes/failures on your own PRs, drops CI lines on other authors' PRs), `ignore_updated_without_review_request`
+  (surfaces `review requested for <user>` when a formal review request is active), and custom `drop_patterns` regexes
+  so each user chooses what to filter. Run `node tracker/test_filter.mjs` to test offline.
 - **OpenCode automations:** create a Code Mode automation whose body is the contents of `watch.js`, with
   `args: { user: "<login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile" }` (add `extraRepos: ["owner/repo"]` for repos outside the org; from a shell
   that is `[tracker] extra_repos`). When it returns `send`, the
