@@ -44,10 +44,35 @@ If the scan fails, the next run retries from the previous checkpoint.
 
 ## Schedule it
 
-- **Task Scheduler / cron:** run `node tracker/run-watch.mjs` every 10 minutes and `sync.ps1` every 30 minutes; send
-  the output wherever you like (a log file, a notification). Keep the watcher at 10 minutes or slower. Set
-  `GITHUB_TOKEN` (e.g. `$env:GITHUB_TOKEN = gh auth token` in the scheduled script) so it gets 5000 API requests per
-  hour instead of 60.
+- **Windows Task Scheduler (hidden — no console popup or focus steal):** invoking `node.exe` directly from a
+  Scheduled Task in your interactive session pops up a foreground console window every trigger. Launch it through
+  `wscript.exe` (a Windows GUI-subsystem binary) with [`run-watch-hidden.vbs`](run-watch-hidden.vbs) instead;
+  `run-watch.mjs` passes `windowsHide: true` to its child processes and automatically falls back to `gh auth token`
+  when `GITHUB_TOKEN` is unset:
+
+  ```powershell
+  $trackerDir = "C:\path\to\localexile-devtools\tracker"
+  $action = New-ScheduledTaskAction -Execute "wscript.exe" `
+    -Argument "//B //Nologo `"$trackerDir\run-watch-hidden.vbs`" `"$trackerDir\watch.log`"" `
+    -WorkingDirectory $trackerDir
+  $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
+    -RepetitionInterval (New-TimeSpan -Minutes 15)
+  $settings = New-ScheduledTaskSettingsSet -Hidden -MultipleInstances IgnoreNew `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+  Register-ScheduledTask -TaskName "LocalExile-GitHub-Watcher" `
+    -Action $action -Trigger $trigger -Settings $settings
+  ```
+
+  On Linux/macOS, schedule `node tracker/run-watch.mjs` via `cron` every 10–15 minutes and `sync.ps1` every 30
+  minutes. Keep the watcher at 10 minutes or slower.
+- **T3 Code scheduled task (no Windows Task Scheduler needed):** create an interval scheduled task (`schedule_task`,
+  e.g. `everyMs: 900000` for 15 minutes). Two patterns work well:
+  - **Quiet background poller (`bindToCurrentThread: false`, `freshSession: true`):** runs a tiny fresh session every
+    15 minutes that executes `node tracker/run-watch.mjs` (or a thin wrapper calling `t3 thread send <target-thread-id> -`
+    only when output is non-empty). Your main working thread is only woken when something actually changed, and T3 runs
+    the command hidden with zero console window.
+  - **Direct bound thread (`bindToCurrentThread: true`):** runs `node tracker/run-watch.mjs` directly inside the
+    bound thread and reports changes inline (simpler, but adds a turn to the bound thread on every interval).
 - **OpenCode automations:** create a Code Mode automation whose body is the contents of `watch.js`, with
   `args: { user: "<login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile" }` (add `extraRepos: ["owner/repo"]` for repos outside the org; from a shell
   that is `[tracker] extra_repos`). When it returns `send`, the
