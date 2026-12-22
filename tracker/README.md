@@ -65,14 +65,12 @@ If the scan fails, the next run retries from the previous checkpoint.
 
   On Linux/macOS, schedule `node tracker/run-watch.mjs` via `cron` every 10–15 minutes and `sync.ps1` every 30
   minutes. Keep the watcher at 10 minutes or slower.
-- **T3 Code scheduled task (no Windows Task Scheduler needed):** create an interval scheduled task (`schedule_task`,
-  e.g. `everyMs: 900000` for 15 minutes). Two patterns work well:
-  - **Quiet background poller (`bindToCurrentThread: false`, `freshSession: true`):** runs a tiny fresh session every
-    15 minutes that executes `node tracker/run-watch.mjs` (or a thin wrapper calling `t3 thread send <target-thread-id> -`
-    only when output is non-empty). Your main working thread is only woken when something actually changed, and T3 runs
-    the command hidden with zero console window.
-  - **Direct bound thread (`bindToCurrentThread: true`):** runs `node tracker/run-watch.mjs` directly inside the
-    bound thread and reports changes inline (simpler, but adds a turn to the bound thread on every interval).
+- **Noise filtering (`filter-watch.mjs`):** `run-watch.mjs` filters out non-actionable churn before printing so
+  downstream notification hooks stay quiet when nothing needs attention: self-triggered `updated (no new comments...)`
+  events (unless a formal review request for `github_user` is active on GitHub, which is surfaced as
+  `review requested for <user>`), `[bot]` comments (e.g. `github-actions[bot]`), label-only swaps, and `pending` or
+  `all passed blocked|dirty|unknown|behind` check noise. CI failures (`FAILED:`), human comments/reviews, merges, and
+  sync alerts are always kept. Run `node tracker/test_filter.mjs` to test offline.
 - **OpenCode automations:** create a Code Mode automation whose body is the contents of `watch.js`, with
   `args: { user: "<login>", org: "LocalExile", mainRepo: "LocalExile/LocalExile" }` (add `extraRepos: ["owner/repo"]` for repos outside the org; from a shell
   that is `[tracker] extra_repos`). When it returns `send`, the
