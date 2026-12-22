@@ -9,13 +9,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const cfg = JSON.parse(execFileSync(process.env.PYTHON || "python", [join(here, "..", "devtools_config.py"), "--json"], { encoding: "utf8" }));
+const execOpts = { encoding: "utf8", windowsHide: true };
+const cfg = JSON.parse(execFileSync(process.env.PYTHON || "python", [join(here, "..", "devtools_config.py"), "--json"], execOpts));
 const t = cfg.tracker;
+let token = process.env.GITHUB_TOKEN;
+if (!token) {
+  try { token = execFileSync("gh", ["auth", "token"], { ...execOpts, stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined; } catch {}
+}
 const stateFile = join(here, "watch-state.json");
 const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : null;
 const body = readFileSync(join(here, "watch.js"), "utf8");
 const AsyncFunction = (async () => {}).constructor;
 const watch = new AsyncFunction("input", "tools", body);
-const out = await watch({ state, args: { user: t.github_user, org: t.org, mainRepo: t.main_repo, extraRepos: t.extra_repos, watchRepos: t.watch_repos, token: process.env.GITHUB_TOKEN, budgetMs: Infinity } }, undefined);
+const out = await watch({ state, args: { user: t.github_user, org: t.org, mainRepo: t.main_repo, extraRepos: t.extra_repos, watchRepos: t.watch_repos, token, budgetMs: Infinity } }, undefined);
 writeFileSync(stateFile, JSON.stringify(out.state, null, 1));
 if (out.send) console.log(out.send.prompt);
