@@ -71,6 +71,11 @@ If the scan fails, the next run retries from the previous checkpoint.
     15 minutes that executes `node tracker/run-watch.mjs` (or a thin wrapper calling `t3 thread send <target-thread-id> -`
     only when output is non-empty). Your main working thread is only woken when something actually changed, and T3 runs
     the command hidden with zero console window.
+    - **Windows / git-project note:** pass `projectId` of T3's built-in non-git **"No project"** (`~/.t3/scratch`,
+      discoverable via `t3_project_list`) rather than a git-backed workspace project. With `bindToCurrentThread: false`,
+      T3 provisions a git worktree for git projects even when `defaultThreadEnvMode` is `local`, which fails on Windows
+      (`PermissionDenied: FileSystem.symlink`) if the workspace contains symlinks and Developer Mode is off. Once the
+      watcher thread is created, you can also pin it to a lightweight model via `t3_thread_configure`.
   - **Direct bound thread (`bindToCurrentThread: true`):** runs `node tracker/run-watch.mjs` directly inside the
     bound thread and reports changes inline (simpler, but adds a turn to the bound thread on every interval).
 - **OpenCode automations:** create a Code Mode automation whose body is the contents of `watch.js`, with
