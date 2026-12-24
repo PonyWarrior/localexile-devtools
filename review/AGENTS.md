@@ -5,6 +5,17 @@ Use this file as a checklist or give it to a reviewer in the target checkout. Re
 agent, robot or private scripts are required. Keep working notes outside the patch. Agents need permission
 to publish feedback or push changes. Never merge without explicit approval for that PR.
 
+Reusable prompt templates live under `review/prompts/`:
+
+- [`_implementation.md`](prompts/_implementation.md) — implementation pre-submit checklist.
+- [`_design-challenge.md`](prompts/_design-challenge.md) — pre-edit design challenge for complex changes.
+- [`_diff-review.md`](prompts/_diff-review.md) — independent diff review and Round 2+ delta pass.
+- [`_hardening-pass.md`](prompts/_hardening-pass.md) — claim-free hardening pass (H1–H11) and domain probes.
+
+Use [`post-review.py`](post-review.py) to post or update GitHub PR reviews from UTF-8 body files without
+BOM. It rejects replacement/control characters and accidental auto-links (for example `Item #1` instead of
+`item 1`), verifies the PR is open on the exact reviewed head SHA, and checks read-back parity.
+
 ## Before every push, repeat adversarial review until a full round finds nothing to fix
 
 **Keep the work local until a fresh round finds zero actionable issues and all required pre-push checks
@@ -12,11 +23,17 @@ pass on that exact commit.** This applies to the first push, opening a PR and ev
 limit on rounds. A round that found a valid issue cannot become the final round by fixing it.
 
 1. **Verify.** Pin the current target and your candidate commit. Run sections 1 and 2.
-2. **Try to break it.** Run both passes in section 3 from scratch against the entire proposed change.
-   Look for counterexamples beyond the last bug. Keep earlier findings out of the fresh reviewers' prompts.
+2. **Try to break it.** Run both passes in section 3 from scratch against the entire proposed change
+   (Round 1). Look for counterexamples beyond the last bug. Keep earlier findings out of the fresh
+   reviewers' prompts. On **Round 2+ (after fixes)**, scope both passes to verifying prior findings are
+   closed and checking newly touched lines plus direct callers for regressions (restart full Round 1 only
+   after a rebase altering touched files or a major design rewrite).
 3. **Investigate.** After both reports arrive, compare them with prior findings. Use section 4 to check
    each claim. Count every valid issue, including minor defects, nits and missing required evidence.
-   If a finding is mistaken, record the evidence. An unanswered question stays open.
+   Never downgrade real defects (unmodded hot-path allocations/regressions, hooks/callbacks inside locks or
+   `Saves.Atomically`, `ConditionalWeakTable` strong key-ref cycles, missing `IsFinite` guards) to
+   non-blocking notes or footnotes. If a finding is mistaken, record the evidence. An unanswered question
+   stays open.
 4. **Fix and repeat.** Fix every valid issue, add regression coverage where applicable, commit locally
    and return to step 1. Restart after any change, including an amend, rebase or maintainer-requested fix.
 5. **Publish only after a clean round.** Confirm the reviewed and tested commit is still the one you
@@ -82,8 +99,26 @@ order and behaviour together. A clean textual merge can still apply the same bon
 | [Mods](https://github.com/LocalExile/LocalExile-Mods/blob/main/AGENTS.md) | Build and load against the advertised releases. Check manifest and dependencies. Enable, reload and disable during use, then re-enter with a second player. Check the stock state returns. |
 
 Use an isolated offline test client and disposable saves. Capture the build, setup, precise inputs and
-before/after observations. Test a cold relog for saved state. Have someone repeat the player steps by hand.
-If required evidence is missing, hold the push. Keep any existing PR in draft until verification passes.
+before/after observations. Test a cold relog for saved state. Before proposing a hand check:
+
+- Verify adversarial UI and lifecycle flows (cancel modals, repeated open/close, retry/error states) — never
+  happy-path-only.
+- **Stock-template parity:** when appending or modifying `.datc64` / `client.db` rows, diff every non-string
+  column against a stock row of the exact same kind (respec cost, flags, skill types, FK arrays) and assert
+  parity in verification scripts rather than assuming zero defaults.
+- **Per-node-kind feedback parity:** when extending a feature from one node kind/tier to another, verify
+  every hooked feedback and lifecycle path (animations, audio, refunds, unsocket, hover) on the new kind.
+- **Launcher freshness & live-build SHA verification:** update all pinned SHAs and artifact paths together,
+  verify SHA-256 digests, run the launcher's preflight check, smoke-test paired databases, and run the
+  actual deploy + start path end-to-end on a dedicated test client before handing off.
+- **Independent video review (animations / combat / VFX):** do not declare motion or visual parity ready
+  from logs or extracted stills alone. Record a continuous 30–60 s gameplay clip (covering combat,
+  transitions, and death) with `robot/video_capture.py` (optionally with per-PID WASAPI audio) and have an
+  independent vision-capable model watch the entire `.mp4` end-to-end (zero skipped seconds, compared
+  side-by-side against reference footage when available).
+
+Have someone repeat the player steps by hand. If required evidence is missing, hold the push. Keep any
+existing PR in draft until verification passes.
 
 ## 3. Get two independent passes
 
@@ -140,8 +175,24 @@ Dependencies, remaining unknowns and verification gaps:
 ```
 
 **When reviewing someone else's PR**, confirm the PR is still open and its head matches the tested commit
-before posting. Give the author one consolidated review. If any change, clarification or required evidence
-is outstanding, request it explicitly.
+before posting. Query mergeability and check conflicts right before publishing. Give the author one
+consolidated review via [`post-review.py`](post-review.py) (never inline backticked markdown in a shell
+command that can corrupt escapes).
+
+Split reviews with findings into two explicit sections:
+
+1. **`### Required Changes (In Scope)`** — defects introduced, regressed, or left incomplete by the PR's diff,
+   or pre-existing bugs that prevent the PR's stated change from working. Never soften real in-scope defects
+   into optional notes.
+2. **`### Optional / Adjacent Issues Found (Out of Scope)`** — source-verified pre-existing defects in
+   surrounding code that the PR did not introduce, regress, or depend on (same proof bar: exact `file:line`,
+   callee proof, concrete trigger/impact). Explicitly ask the contributor to reply on each item (include in
+   this PR or defer to a tracking issue) before clearing `BLOCKED`.
+
+Do not append non-blocking note footers — every item is either a numbered Required/Adjacent finding or
+omitted. If any Required or Adjacent item is open, request changes explicitly and keep `BLOCKED`. Clearing
+the block requires both fixing Required items and an explicit contributor decision on each Adjacent item
+(file tracking issues for deferred items and link them so they are not re-blocked).
 Reserve approval and any ready label for a verified head with passing checks, no conflicts, unresolved
 threads or remaining requests. Follow local permissions for labels. Re-review when explicitly requested.
 
@@ -150,6 +201,17 @@ threads or remaining requests. Follow local permissions for labels. Re-review wh
 Save your last submitted SHA and evidence. Follow the PR's **Conversation**, **Files changed** and **Commits**
 through merge. Read review comments, bot warnings and maintainer commits, including edits made without a
 comment. Check the landed result even if the PR was approved.
+
+**Mandatory sequential retrospective gate:** whenever a maintainer review (or CI/hygiene check) catches real
+`Major`/`Minor` issues on a PR that already passed your own diff review and hardening pass, run the
+retrospective **first** and update the prompt templates (`review/prompts/_implementation.md`, `_diff-review.md`,
+`_hardening-pass.md`) **before** dispatching any fix pass. Never run the retrospective and fixes in parallel,
+or the fix pass will repeat the missed assumptions.
+
+**Lightweight self-review feedback loop:** whenever your own Round 1/2 diff review or hardening pass catches
+a *new*, generalizable `Major`/`Minor` defect pattern not yet covered by `_implementation.md`, fold a single
+concise rule into `_implementation.md` (and `_diff-review.md` if applicable) before the next fix pass. Skip
+one-off typos and repo-specific quirks.
 
 1. For each request, identify the missed assumption and which check should have caught it. Add a failing
    example, fix sibling paths and repeat the full loop before pushing. Reply with the fixing SHA and

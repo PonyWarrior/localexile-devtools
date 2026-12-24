@@ -457,6 +457,12 @@ class Robot:
         if not self.pid:
             raise RobotError("game:open returned no PID")
         self.launch_pending = False
+        if not os.environ.get("ROBOT_UNMUTE_AUDIO"):
+            try:
+                import mute_pid
+                mute_pid.start_mute_guard(self.pid)
+            except Exception as e:
+                self.log(f"mute_pid guard skipped: {e}")
         self.wait_ready(launched)
         if os.environ.get("ROBOT_NOFRAME_RETRY") != "0":  # "0": the old fail-at-once behaviour (A/B)
             patient_rpc(self.control, self.log, self.check_alive)
@@ -464,6 +470,13 @@ class Robot:
             self.connect_lece(lece)
         intervals = self.grep("native", r"\[PERF\] LECE_RENDER_INTERVAL_MS=(\d+) .* on")
         self.render_ms = int(intervals[-1]) if intervals else 0
+        if not os.environ.get("ROBOT_UNMUTE_AUDIO"):
+            try:
+                import mute_pid
+                muted = mute_pid.mute_process(self.pid, True)
+                self.log(f"muted client pid {self.pid} audio sessions ({muted})")
+            except Exception as e:
+                self.log(f"mute_pid skipped: {e}")
         self.focus()  # also with LECE: its "char" input is dropped unless the client thinks it has focus
 
     def wait_ready(self, launched=None):
@@ -914,6 +927,29 @@ class Robot:
             u.SetWindowPos(self.window(), 1, 0, 0, 0, 0, 0x13)  # HWND_BOTTOM, NOSIZE|NOMOVE|NOACTIVATE
         except RobotError:
             pass
+
+    def capture_clip(self, name, *, preset="combat", fps=None, roi=None, scale=None, crf=None,
+                     encoder=None, backend=None, render_ms=0, out_dir=None, max_seconds=60.0,
+                     cursor=False, capture_audio=False, mux_audio=False):
+        """Return a ClipRecorder context manager capturing this client's window to MP4 + sidecar JSON."""
+        from video_capture import ClipRecorder
+        return ClipRecorder(
+            name,
+            robot=self,
+            preset=preset,
+            fps=fps,
+            roi=roi,
+            scale=scale,
+            crf=crf,
+            encoder=encoder,
+            backend=backend,
+            render_ms=render_ms,
+            out_dir=out_dir,
+            max_seconds=max_seconds,
+            cursor=cursor,
+            capture_audio=capture_audio,
+            mux_audio=mux_audio,
+        )
 
     def shot(self, path=None, hwnd=None, flags=3):
         """Screenshot of the client as a PIL image: LECE /screenshot, else PrintWindow (PW_CLIENTONLY|PW_RENDERFULLCONTENT)
