@@ -114,8 +114,13 @@ before/after observations. Test a cold relog for saved state. Before proposing a
 - **Independent video review (animations / combat / VFX):** do not declare motion or visual parity ready
   from logs or extracted stills alone. Record a continuous 30–60 s gameplay clip (covering combat,
   transitions, and death) with `robot/video_capture.py` (optionally with per-PID WASAPI audio) and have an
-  independent vision-capable model watch the entire `.mp4` end-to-end (zero skipped seconds, compared
-  side-by-side against reference footage when available).
+  independent vision-capable model (never the implementer) watch the entire `.mp4` end-to-end at 2–4 FPS
+  (zero skipped seconds, compared side-by-side against reference footage when available). Use lighter
+  image checks for static screenshots.
+- **Single-command fenced hand-check blocks & Hyper-V port awareness:** put each chat command in its own
+  fenced ```` ```text ```` block for one-click copying. On Windows, watch for Hyper-V excluded TCP port
+  ranges (`netsh interface ipv4 show excludedportrange protocol=tcp`); use `-PortBase 0` and override only
+  blocked ports.
 
 Have someone repeat the player steps by hand. If required evidence is missing, hold the push. Keep any
 existing PR in draft until verification passes.
@@ -146,7 +151,7 @@ separately and disclose that the review was self-only.
 | H3 Delayed work | Leave or change area during each await, timer or queued action. Reuse an ID. Verify the original session, instance and entity before committing. |
 | H4 Co-op | Let the initiator leave while a peer stays. Join late. Check ownership, visibility, reward attribution and replay for each player. |
 | H5 Failure | Fail a callback, send, write or spawn halfway through. Verify other recipients still get updates and partial state is rolled back or safely completed. |
-| H6 Compatibility | Load an already compiled consumer. Preserve fields, overloads, constants and wire formats. Adding an optional argument can break existing binaries. |
+| H6 Compatibility | Load an already compiled consumer. Preserve fields, overloads, constants and wire formats. Adding an optional argument or adding `volatile` to a public field (`modreq(IsVolatile)`) breaks existing binaries; use overloads or `Volatile.Read`/`Volatile.Write`. |
 | H7 Reload | Reload twice with effects active. Check delegates, timers, caches, spawned objects and replay records. One operation must still fire once. |
 | H8 Concurrency | Reverse completion order. Check lock ordering, calls out under locks and stale snapshots. Revalidate at commit and keep one consistent configuration per operation. |
 | H9 Wiring | Verify registration, opt-in and league scope, packet order, client interpretation, stock fallback and every alternative entry path. |
@@ -175,7 +180,19 @@ Dependencies, remaining unknowns and verification gaps:
 ```
 
 **When reviewing someone else's PR**, confirm the PR is still open and its head matches the tested commit
-before posting. Query mergeability and check conflicts right before publishing. Give the author one
+before posting. Query `mergeable,mergeStateStatus,maintainerCanModify` right before publishing (re-query
+once after 2–3 s if `UNKNOWN`). If a PR is code-clean (`0` findings) but conflicting:
+
+- **Trivial conflict, not stacked on an unmerged base PR, and pushable** (same-repo branch or
+  `maintainerCanModify == true`): rebase/resolve in a clean worktree, verify Release build + tests
+  (`-nodeReuse:false`), push with `--force-with-lease`, wait for CI green + `MERGEABLE`, then `APPROVE`
+  and add `Ready To Merge`.
+- **Stacked on an unmerged base PR, non-trivial semantic conflict, or unpushable:** do not `APPROVE` yet —
+  request changes, keep `BLOCKED`, note code review passed on `<sha>`, and dismiss any stale `APPROVED`
+  review on the now-conflicting PR.
+
+Verify fork `pull_request` CI runs (`action_required`) are safe to execute, approve them, and confirm
+success before applying `Ready To Merge`. Give the author one
 consolidated review via [`post-review.py`](post-review.py) (never inline backticked markdown in a shell
 command that can corrupt escapes).
 
