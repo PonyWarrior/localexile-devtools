@@ -1,0 +1,17 @@
+Independently review {{LABEL}} in {{REPO}} against {{CLAIMS}}. Use repository standards and read the full `git -C {{REPO}} diff {{BASE}}...{{HEAD}}` and relevant surrounding code at the pinned revisions. Read-only: no edits, commits, publication, or delegation.
+
+1. **Requirements, contracts & hygiene:**
+   - Map each requirement to callers, sibling paths, implementation, and observable evidence.
+   - Check missing registration, stock ID/stat collisions, unverified external DLL/SDK enum constants (verify against shipped binary/header), orphaned or one-sided cross-repo public APIs (real readers on both repos + matching conflict-resolution semantics, wired on interface/SDK/simulator with uniform build/dispose/bounds guards), scope, public ABI compatibility, hot-path regressions, docs (`CHANGELOG.md`, `Agents/status/`, hook counts, coordinate/version limits), Conventional Commits, overlapping open PRs, and PR claims (paired-PR parity, intact template headings `## What changes` / `## Layer` / `## Checks` with current base/head SHAs).
+   - Verify every cited file path (incl. test paths), line number, `git grep` site count, behavior/guard claim (e.g., refcount self-destruction, `ready()` gating), fallback behavior, test name, live-run scope/timing/SHA (incl. Wine vs Windows), and math/rounding formula in the PR body or reply directly against exact `HEAD` (never trust or carry over earlier rounds).
+2. **Counterexamples & probes:**
+   - Attack the diff with concrete counterexamples covering the applicable H1–H11 classes and domain probes in `review/prompts/_hardening-pass.md` (rejected inputs, interrupted/rolled-back ops, early-return/sibling parity, widened-predicate blast radius, lock/async races, native safety).
+   - Run focused read-only probes/tests where feasible; verify live claims actually exercise the exact target branch (not an adjacent node/root socket, auto-muted/trivial, or scratch-only) and match the claimed SHA. Record what ran, skipped, or remains unverified; distinguish baseline behavior from regressions.
+3. **Classification, Round 2+ & source proof:**
+   - Finish the entire diff after finding blockers; group all occurrences of each defect pattern.
+   - Classify every real defect (incl. unmodded hot-path allocations, hooks/callbacks inside locks or `Saves.Atomically`, `ConditionalWeakTable` key-ref cycles, missing `IsFinite` guards) as blocking Major/Minor — never as a Nit or "Non-blocking notes" footer (omit or number it). Reserve Nits strictly for cosmetic/style preferences.
+   - **Round 2+ (delta pass):** Read prior reviews, verify all prior findings are closed, audit only newly touched lines and direct callers for regressions (do not re-audit unchanged code for new Minors/Nits), confirm PR body rewrites kept template headings and updated SHAs, and call out any reversal of prior guidance with source proof.
+   - **Source proof:** Before flagging a sentinel return (`0`, `false`, `null`, `-1`, empty) as failure/data-loss, read the callee and cite `callee_file:line` proving it is not a handled/claimed path. Never bundle unverified sub-claims onto a verified finding.
+
+Write {{OUT}} in UTF-8 with base, head, scope, coverage, evidence, and gaps. Number findings with `Major`/`Minor`/`Nit`, scope tag (`IN-SCOPE` or `ADJACENT` with 1-line justification), `file:line`, triggering sequence, expected vs actual, impact, fix, and regression check. Separate static reasoning from reproduced failures; flag incomplete coverage. End with:
+Open findings: <n> (blocking Major/Minor: <m>)

@@ -7,8 +7,12 @@ disagree, the core repo wins. Paths below are relative to this repo; settings li
 
 ## Workflow
 
-Before each push, follow the [PR review guide](review/AGENTS.md). Keep your review notes through merge.
-After a change request or a maintainer edit, add a regression check for what your review missed.
+Before each push, follow the [PR review guide](review/AGENTS.md) and its prompt templates in
+`review/prompts/` (`_implementation.md`, `_design-challenge.md`, `_diff-review.md`, `_hardening-pass.md`).
+Post consolidated reviews with `review/post-review.py` from UTF-8 no-BOM files (avoids shell escaping
+bugs and accidental `#N` auto-links). Keep your review notes through merge.
+After a change request or a maintainer edit, run the sequential retrospective gate first: update the
+prompt templates before starting fixes, and add a regression check for what your review missed.
 
 - **Claim an issue before working on it.** Check that nobody is assigned and no open PR covers it
   (`python tracker/shortlist.py` lists candidates, but it cannot see claims made only in comments: read the last
@@ -146,8 +150,16 @@ After a change request or a maintainer edit, add a regression check for what you
 - **Watch the temp folder's drive.** Frida (used by `robot/fakefocus.py`) leaves a ~60 MB `frida-<hash>` folder in
   `%TEMP%` per attach when the robot is killed; hundreds of runs once filled a system drive and broke every stack on
   the machine. `fakefocus.attach()` purges stale ones (older than 30 min; folders still in use are skipped); if a drive still fills, look there first.
-- **Post GitHub text from a file** (`gh ... --body-file`) written by Python or `[IO.File]::WriteAllText`. Inline
-  non-ASCII in a PowerShell command line gets mangled (an en dash became `??`).
+- **Robot audio muting:** `robot/robot.py` calls `robot/mute_pid.py` (`ISimpleAudioVolume::SetMute(TRUE)`)
+  automatically on launch (opt out with `ROBOT_UNMUTE_AUDIO=1`) so background clients never play into the
+  user's headset while leaving virtual capture cables (`CABLE Input`) unmuted.
+- **Targeted video + audio capture:** `robot/video_capture.py` (with `robot/capture/wgc_capture.cpp` and
+  optional `ffmpeg`) records per-HWND H.264 MP4 clips and optional per-PID WASAPI process loopback audio.
+  For animation/combat/VFX checks, have an independent vision-capable model watch the entire `.mp4` clip
+  end-to-end rather than relying on stills or log lines.
+- **Post GitHub text from a file** (`gh ... --body-file` or `review/post-review.py`) written in UTF-8
+  without BOM (Python or `[IO.File]::WriteAllText`, never PowerShell 5 `Set-Content -Encoding utf8`). Inline
+  non-ASCII or backticked markdown in a PowerShell command line gets mangled.
 - **Bot logins:** create a character and press Play in the same `client_control.py --stdio` session; split across
   calls, the bridge forgets the pending create and the client hangs on loading.
 - **Long robot loops (hundreds of rolls): wait on the Gateway log, not on the screen.** A 1000-use currency loop

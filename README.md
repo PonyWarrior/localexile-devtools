@@ -174,10 +174,13 @@ numbers. Read each `ALERT` to decide which branch needs another test or rebase.
 ## PR review
 
 Read [contributor practices](AGENTS.md) for issue claims, testing and handoff.
-Give the [review guide](review/AGENTS.md) to your agent or follow it yourself. Fix every
-valid finding and repeat both adversarial passes on the full diff until a fresh round finds
-zero actionable issues and all required checks pass. Only then push. After maintainer feedback,
-turn missed cases into regression checks and repeat the process.
+Give the [review guide](review/AGENTS.md) and its reusable prompt templates in `review/prompts/`
+(`_implementation.md`, `_design-challenge.md`, `_diff-review.md`, `_hardening-pass.md`) to your agent or
+follow them yourself. Use [post-review.py](review/post-review.py) to post UTF-8 no-BOM reviews with
+read-back verification. Fix every valid finding and repeat both adversarial passes on the full diff until a
+fresh round finds zero actionable issues and all required checks pass. Only then push. After maintainer
+feedback, run the sequential retrospective gate to update the prompts and add regression checks before
+fixing.
 
 ## Diagnostics
 
@@ -190,6 +193,6 @@ These checks run without starting a game. Enter your Core path when prompted.
 | Check Core client-control compatibility with LECE 1.6.0 hooks | `node robot/test_client_control.cjs (Read-Host "Core checkout")` |
 | Test crash dialog detection using temporary Windows dialogs | `python robot/selftest_exception.py` |
 | Check GPU counter parsing and FPS calculations | `python stacks/monitor.py --self-check` |
-| Test watcher behaviour offline | `node tracker/test_watch.mjs` |
+| Test watcher and noise filter behaviour offline | `node tracker/test_watch.mjs` and `node tracker/test_filter.mjs` |
 
 See [Contributing](CONTRIBUTING.md) to change these tools. Licensed under [MIT](LICENSE).
