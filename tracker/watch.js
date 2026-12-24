@@ -37,10 +37,10 @@ const BUDGET = args.budgetMs ?? 18000, t0 = Date.now(), late = [];
 const due = new Map((st.deferred || []).map((k, i) => [k, i])), quiet = new Set(st.quiet || []);
 // Main-repo items are keyed by bare number; other repos by "owner/repo#n".
 const repoOf = it => it.repository_url.split("/repos/")[1], keyOf = it => repoOf(it) === MAIN ? String(it.number) : `${repoOf(it)}#${it.number}`;
-const search = await get(`/search/issues?q=${encodeURIComponent(`org:${ORG} ${EXTRA.map(r => `repo:${r} `).join("")}involves:${ME}`)}&per_page=100`);
+const search = await get(`/search/issues?q=${encodeURIComponent(`org:${ORG} ${EXTRA.map(r => `repo:${r} `).join("")}involves:${ME}`)}&sort=updated&order=desc&per_page=100`);
 if (args.watchRepos?.length) {
   const query = args.watchRepos.map(r => `repo:${r}`).join(" ");
-  const watched = await get(`/search/issues?q=${encodeURIComponent(query)}&per_page=100`);
+  const watched = await get(`/search/issues?q=${encodeURIComponent(query)}&sort=updated&order=desc&per_page=100`);
   const seen = new Set(search.items.map(keyOf));
   search.items.push(...watched.items.filter(it => !seen.has(keyOf(it))));
 }
@@ -49,7 +49,8 @@ const author = c => c.author?.login || c.commit.author.name;
 const summary = c => `${c.sha.slice(0, 9)} by ${author(c)}: ${short(c.commit.message.split("\n")[0]).slice(0, 80)}`;
 const mine = login => login?.toLowerCase() === ME.toLowerCase();
 const follow = st.follow = (st.follow || []).filter(w => Date.now() - Date.parse(w.since) < 7 * 864e5);
-for (const it of [...search.items].sort((a, b) => (due.get(keyOf(a)) ?? due.size) - (due.get(keyOf(b)) ?? due.size))) {
+const isChanged = it => { const p = st.items[keyOf(it)]; return !p || p.updated !== it.updated_at; };
+for (const it of [...search.items].sort((a, b) => (isChanged(a) === isChanged(b) ? (due.get(keyOf(a)) ?? due.size) - (due.get(keyOf(b)) ?? due.size) : (isChanged(a) ? -1 : 1)))) {
   const REPO = repoOf(it), n = it.number, isPr = !!it.pull_request, key = keyOf(it);
   if (Date.now() - t0 > BUDGET) { late.push(key); continue; }
   const ref = REPO === MAIN ? `#${n}` : `${REPO}#${n}`, prev = st.items[key];
