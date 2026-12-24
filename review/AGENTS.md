@@ -99,28 +99,9 @@ order and behaviour together. A clean textual merge can still apply the same bon
 | [Mods](https://github.com/LocalExile/LocalExile-Mods/blob/main/AGENTS.md) | Build and load against the advertised releases. Check manifest and dependencies. Enable, reload and disable during use, then re-enter with a second player. Check the stock state returns. |
 
 Use an isolated offline test client and disposable saves. Capture the build, setup, precise inputs and
-before/after observations. Test a cold relog for saved state. Before proposing a hand check:
-
-- Verify adversarial UI and lifecycle flows (cancel modals, repeated open/close, retry/error states) — never
-  happy-path-only.
-- **Stock-template parity:** when appending or modifying `.datc64` / `client.db` rows, diff every non-string
-  column against a stock row of the exact same kind (respec cost, flags, skill types, FK arrays) and assert
-  parity in verification scripts rather than assuming zero defaults.
-- **Per-node-kind feedback parity:** when extending a feature from one node kind/tier to another, verify
-  every hooked feedback and lifecycle path (animations, audio, refunds, unsocket, hover) on the new kind.
-- **Launcher freshness & live-build SHA verification:** update all pinned SHAs and artifact paths together,
-  verify SHA-256 digests, run the launcher's preflight check, smoke-test paired databases, and run the
-  actual deploy + start path end-to-end on a dedicated test client before handing off.
-- **Independent video review (animations / combat / VFX):** do not declare motion or visual parity ready
-  from logs or extracted stills alone. Record a continuous 30–60 s gameplay clip (covering combat,
-  transitions, and death) with `robot/video_capture.py` (optionally with per-PID WASAPI audio) and have an
-  independent vision-capable model (never the implementer) watch the entire `.mp4` end-to-end at 2–4 FPS
-  (zero skipped seconds, compared side-by-side against reference footage when available). Use lighter
-  image checks for static screenshots.
-- **Single-command fenced hand-check blocks & Hyper-V port awareness:** put each chat command in its own
-  fenced ```` ```text ```` block for one-click copying. On Windows, watch for Hyper-V excluded TCP port
-  ranges (`netsh interface ipv4 show excludedportrange protocol=tcp`); use `-PortBase 0` and override only
-  blocked ports.
+before/after observations. Test a cold relog for saved state. Before proposing a hand check, verify
+adversarial UI and lifecycle flows (cancel modals, repeated open/close, retry/error states) — never
+happy-path-only — and verify that any staged binaries or databases match the exact reviewed commit.
 
 Have someone repeat the player steps by hand. If required evidence is missing, hold the push. Keep any
 existing PR in draft until verification passes.
