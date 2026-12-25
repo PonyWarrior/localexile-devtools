@@ -424,6 +424,14 @@ class Robot:
                    NATIVEMODS_LOG_PATH=str(self.logs["native"]), NATIVEMODS_MANAGED_LOG_PATH=str(self.logs["managed"]))
         env.pop("Game_CLIENT_NULLIFIER", None)
         render_settings(env, self.full_render)
+        # Extreme Trace (opt-in): ROBOT_TRACE="input,frame,hooks" (or "all") passes LECE_TRACE and
+        # LECE_TRACE_OUT into the launched client so NDJSON lands in the run directory.
+        trace_channels = os.environ.get("ROBOT_TRACE", "").strip()
+        if trace_channels:
+            env["LECE_TRACE"] = trace_channels
+            trace_dir = self.run_dir if self.run_dir else folder
+            trace_dir.mkdir(parents=True, exist_ok=True)
+            env.setdefault("LECE_TRACE_OUT", str(trace_dir / "lece-trace.ndjson"))
         for k in CTL_ENV:  # an inherited one would open a control plane (and a token file) the robot does not own
             env.pop(k, None)
         lece = None

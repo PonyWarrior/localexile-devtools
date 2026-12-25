@@ -716,7 +716,10 @@ int main(int argc, char** argv) {
                 ++frames_emitted;
                 if (ts_file) {
                     double ts_ms = elapsed_s * 1000.0;
-                    std::fprintf(ts_file, "%s %.3f\n", utc_now_iso_ms().c_str(), ts_ms);
+                    LARGE_INTEGER qpc_now{};
+                    QueryPerformanceCounter(&qpc_now);
+                    std::fprintf(ts_file, "%s %.3f %lld\n", utc_now_iso_ms().c_str(), ts_ms,
+                                 static_cast<long long>(qpc_now.QuadPart));
                 }
 
                 next_tick += std::chrono::duration_cast<std::chrono::steady_clock::duration>(frame_period);

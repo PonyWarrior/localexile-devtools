@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <CoreRepoRoot Condition="'$(CoreRepoRoot)' == ''">..\..\..\server</CoreRepoRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="CoreHarnessKit.SelfTests\**" />
+    <EmbeddedResource Remove="CoreHarnessKit.SelfTests\**" />
+    <None Remove="CoreHarnessKit.SelfTests\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(CoreRepoRoot)\src\GameServer.Core\GameServer.Core.csproj" />
+    <ProjectReference Include="$(CoreRepoRoot)\src\GameServer.Modding\GameServer.Modding.csproj" />
+    <ProjectReference Include="$(CoreRepoRoot)\src\GameServer.Storage\GameServer.Storage.csproj" />
+    <ProjectReference Include="$(CoreRepoRoot)\src\GameServer.Gateway\GameServer.Gateway.csproj" />
+  </ItemGroup>
+</Project>

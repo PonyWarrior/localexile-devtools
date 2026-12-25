@@ -1,0 +1,1343 @@
+{
+  "binary": {
+    "version": "3.29.3d",
+    "build": 328228,
+    "exe": "PathOfExileSteam.exe",
+    "sha256": "e9ba3d31c4d922e1826ef01d02fd22178a001b29e17264b68fc2446efd41f53d",
+    "image_base": "0x140000000"
+  },
+  "functions": [
+    {
+      "name": "AtlasApplyPreset",
+      "rva": "0x0215c540",
+      "prologue_hex": "48895c24185556574154415541564157",
+      "category": "atlas_override",
+      "notes": "Per-preset apply helper (sub_14215C540), receives presetIdx 0..2 in edx",
+      "used_by": [
+        "atlas_passive_overrides.cpp",
+        "RE_3293D.md",
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "AtlasGetNodeName",
+      "rva": "0x01ef5700",
+      "prologue_hex": "48895c2408574883ec300fb6b9740400",
+      "category": "atlas_override",
+      "notes": "Atlas vtable +0xb8: stock PassiveSkills name lookup",
+      "used_by": [
+        "atlas_passive_overrides.cpp",
+        "RE_3293D.md",
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "AtlasGetNodeIcon",
+      "rva": "0x01ef5790",
+      "prologue_hex": "40534883ec30498bc0488d4c2420488b",
+      "category": "atlas_override",
+      "notes": "Atlas vtable +0xc0: stock PassiveSkills+0x4c icon path (NOT flavour text)",
+      "used_by": [
+        "atlas_passive_overrides.cpp",
+        "RE_3293D.md",
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "AtlasGetNodeFlavourOrAltIcon",
+      "rva": "0x01ef57f0",
+      "prologue_hex": "48895c24084889742410574883ec4048",
+      "category": "atlas_override",
+      "notes": "Atlas vtable +0xc8: Atlas wormhole active/default icon (+0x12d)",
+      "used_by": [
+        "RE_3293D.md",
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "AtlasRebuildAllStats",
+      "rva": "0x01ef5be0",
+      "prologue_hex": "48895c24185556574154415541564157",
+      "category": "atlas_override",
+      "notes": "Rebuilds Atlas+0x1D0 StatContainer and notifies Summary Panel observers (sub_141EF5BE0)",
+      "used_by": [
+        "atlas_passive_overrides.cpp",
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "ValidateUseItemOnNode",
+      "rva": "0x009919f0",
+      "prologue_hex": "488bc4488958084c8948204489401848",
+      "category": "atlas_override",
+      "notes": "Validates currency item use on passive/Atlas node (sub_1409919F0)",
+      "used_by": [
+        "atlas_passive_overrides.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "ResolveLocalizedOverride",
+      "rva": "0x01f1b310",
+      "prologue_hex": "488bc448895808488970185557415441",
+      "category": "atlas_override",
+      "notes": "Localized override row resolver (sub_141F1B310)",
+      "used_by": [
+        "atlas_passive_overrides.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "SharedEmptyStub",
+      "rva": "0x008d4390",
+      "prologue_hex": "33c048890248894208488bc2c3cccccc",
+      "category": "stub",
+      "notes": "Shared empty stub returning {0, 0}; NEVER inline-hook globally",
+      "used_by": [
+        "atlas_passive_overrides.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "ResolvePassiveRow",
+      "rva": "0x01f1ab90",
+      "prologue_hex": "48895c240848896c2418565741554156",
+      "category": "atlas_override",
+      "notes": "Called by AtlasGetNodeIcon/Name to resolve PassiveSkills row",
+      "used_by": [
+        "atlas_passive_overrides.cpp"
+      ]
+    },
+    {
+      "name": "LoadOverridesDat",
+      "rva": "0x01f20e50",
+      "prologue_hex": "48895c24184c894c2420555657415441",
+      "category": "atlas_override",
+      "notes": "Loads Data/PassiveSkillOverrides.dat (sub_141F20E50)",
+      "used_by": [
+        "atlas_passive_overrides.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "LookupOverrideByHash16",
+      "rva": "0x0228bed0",
+      "prologue_hex": "48895c2408895424105556574883ec30",
+      "category": "atlas_override",
+      "notes": "HASH16 lookup on PassiveSkillOverrides.dat (sub_14228BED0)",
+      "used_by": [
+        "atlas_passive_overrides.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "TryUseCursorItemOnNode",
+      "rva": "0x00992800",
+      "prologue_hex": "48895c24104488442418555657415441",
+      "category": "atlas_mastery",
+      "notes": "TryUseItemOnNode entry point (sub_140992800)",
+      "used_by": [
+        "atlas_masteries.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "OpenMasteryOrAlloc",
+      "rva": "0x009996c0",
+      "prologue_hex": "48895c24184889542410555657415441",
+      "category": "atlas_mastery",
+      "notes": "Normal allocate/refund or mastery popup handler (sub_1409996C0)",
+      "used_by": [
+        "atlas_masteries.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "StubRetZero",
+      "rva": "0x000ed720",
+      "prologue_hex": "32c0c3cccccccccccccccccccccccccc",
+      "category": "stub",
+      "notes": "Shared stub returning 0; NEVER inline-hook globally",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "StubEmptyVec",
+      "rva": "0x00e6e280",
+      "prologue_hex": "33c04889024889420848894210488bc2",
+      "category": "stub",
+      "notes": "Shared stub returning empty vector; NEVER inline-hook globally",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "LoadMasteryEffectsDat",
+      "rva": "0x01f21750",
+      "prologue_hex": "48895c24184c894c2420555657415441",
+      "category": "atlas_mastery",
+      "notes": "Loads Data/PassiveSkillMasteryEffects.dat",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "LookupMasteryEffectByH16",
+      "rva": "0x0222f6a0",
+      "prologue_hex": "48895c241857488b4108498bf84c8b01",
+      "category": "atlas_mastery",
+      "notes": "HASH16 lookup on PassiveSkillMasteryEffects.dat",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "StatRefGetKey1",
+      "rva": "0x02296a20",
+      "prologue_hex": "40574883ec2048833900488bf9750bb8",
+      "category": "atlas_mastery",
+      "notes": "Returns 1-based stat key from stat ref",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "GameAlloc",
+      "rva": "0x00144e30",
+      "prologue_hex": "4883ec284885c9750733c04883c428c3",
+      "category": "allocator",
+      "notes": "Game allocator used for MasteryEffectVec buffers",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "AtlasPassiveTreeMasteryClick",
+      "rva": "0x009a0e40",
+      "prologue_hex": "488bc448895818488950104889480855",
+      "category": "atlas_mastery",
+      "notes": "Atlas mastery click handler (sub_1409A0E40)",
+      "used_by": [
+        "atlas_masteries.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "NetworkDispatcher",
+      "rva": "0x02150ae0",
+      "prologue_hex": "48895c24104c8944241848894c240855",
+      "category": "network",
+      "notes": "S->C packet dispatcher containing case 0x003d AtlasPassives",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "NodeClickHoverCheck",
+      "rva": "0x009904a0",
+      "prologue_hex": "4055535657415441564157488d6c24d9",
+      "category": "atlas_override",
+      "notes": "Cursor hover/highlight check for Tattoo/Runegraft/Scouring (sub_1409904A0)",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "ForEachNodeUI",
+      "rva": "0x00998570",
+      "prologue_hex": "48895c240848896c2410488974241857",
+      "category": "atlas_override",
+      "notes": "Iterates UI nodes in passive graph view (sub_140998570)",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "PassiveNodeClickHandler",
+      "rva": "0x00999410",
+      "prologue_hex": "48895c241048896c2418488974242057",
+      "category": "atlas_override",
+      "notes": "Standard passive graph view node click handler (sub_140999410)",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "AtlasNodeClickHandler",
+      "rva": "0x00999550",
+      "prologue_hex": "48895c241048896c2418488974242057",
+      "category": "atlas_override",
+      "notes": "Atlas-capable node click handler (sub_140999550)",
+      "used_by": [
+        "RE_3293D.md",
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "ValidateTattooTargetSet",
+      "rva": "0x024bb330",
+      "prologue_hex": "48895c24084889742410574883ec200f",
+      "category": "atlas_override",
+      "notes": "Checks PassiveSkillTattooTargetSets (sub_1424BB330)",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "CheckTattooAdjacentCount",
+      "rva": "0x00985540",
+      "prologue_hex": "48895c241048894c2408574881ec8000",
+      "category": "atlas_override",
+      "notes": "Checks adjacent-count rules for Tattoo/Runegraft (sub_140985540)",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "EmitUseCurrencyOnNodePacket",
+      "rva": "0x009c9040",
+      "prologue_hex": "48895c2418574881ecf0000000488bd9",
+      "category": "network",
+      "notes": "Emits C->S 0x0077 / 0x0078 packet (sub_1409C9040)",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "ResolveInventoryId",
+      "rva": "0x01587580",
+      "prologue_hex": "48895c24084889742410574883ec3048",
+      "category": "inventory",
+      "notes": "Resolves inventory ID for C->S 0x0077 emitter (sub_141587580)",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "TattooAudioFeedback",
+      "rva": "0x00d931e0",
+      "prologue_hex": "488bc44889580848897010488978184c",
+      "category": "audio",
+      "notes": "Plays PassiveTreeTattooApply / PassiveTreeRunegraftApply (sub_140D931E0)",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "AtlasSummaryPanelRender",
+      "rva": "0x007baff0",
+      "prologue_hex": "488bc448895810555657415441554156",
+      "category": "atlas_ui",
+      "notes": "Renders pre-aggregated Atlas+0x3C0..+0x3C8 stat list (sub_1407BAFF0)",
+      "used_by": [
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "AtlasSummaryPanelObserver",
+      "rva": "0x007bb790",
+      "prologue_hex": "48895c24084889742410574883ec2048",
+      "category": "atlas_ui",
+      "notes": "Observer callback setting control+1017 dirty flag (sub_1407BB790)",
+      "used_by": [
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "AtlasStatContainerInsertNode",
+      "rva": "0x01ef5010",
+      "prologue_hex": "48895c2418574883ec40488bda488bf9",
+      "category": "atlas_override",
+      "notes": "Calls AtlasGetNodeStats and inserts stats into Atlas+0x1D0 (sub_141EF5010)",
+      "used_by": [
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "AtlasStatContainerCommit",
+      "rva": "0x02503f40",
+      "prologue_hex": "405553565741544155415641574881ec",
+      "category": "atlas_override",
+      "notes": "Commits Atlas+0x1D0 and notifies Atlas+0x18 observers (sub_142503F40)",
+      "used_by": [
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "AtlasNodeControlRebuild",
+      "rva": "0x009aac90",
+      "prologue_hex": "488bc455535657415441554156415748",
+      "category": "atlas_ui",
+      "notes": "Rebuilds PassiveSkillNodeControl visuals (sub_1409AAC90)",
+      "used_by": [
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "AtlasNodeControlForceRebuild",
+      "rva": "0x009a8840",
+      "prologue_hex": "48895c241048896c2418488974242057",
+      "category": "atlas_ui",
+      "notes": "Clears ctrl+1921/1922 and calls sub_1409AAC90 (sub_1409A8840)",
+      "used_by": [
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "MainPSG_CanOpenMasteryPopup",
+      "rva": "0x01efc440",
+      "prologue_hex": "4883ec28488b024885c0742580785400",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0x150",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "MainPSG_CanAllocateMasteryEffect",
+      "rva": "0x01efc480",
+      "prologue_hex": "4c8bdc49895b0849896b184989732057",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0x148",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "MainPSG_IsMasteryEffectNotAllocated",
+      "rva": "0x01efc620",
+      "prologue_hex": "4c8b81e8010000488b81e0010000493b",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0x158",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "MainPSG_GetNodeOverride",
+      "rva": "0x01efc790",
+      "prologue_hex": "48895c24084889742410574883ec700f",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0xa8",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "MainPSG_GetAvailableMasteryEffects",
+      "rva": "0x01efd680",
+      "prologue_hex": "48895c240848896c2410565741564883",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0x188",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "MainPSG_AllocateMasteryEffect",
+      "rva": "0x01efa510",
+      "prologue_hex": "48895c24084889742410574881ec6001",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0x140",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "MainPSG_GetNodeName",
+      "rva": "0x01eff520",
+      "prologue_hex": "48895c2410488974241848897c242055",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0xb8",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "MainPSG_GetNodeIcon",
+      "rva": "0x01eff8e0",
+      "prologue_hex": "48895c24104889742418555741544156",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0xc0",
+      "used_by": [
+        "RE_3293D.md",
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "MainPSG_GetNodeFlavourOrAltIcon",
+      "rva": "0x01effbe0",
+      "prologue_hex": "48895c2410488974241848897c242055",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0xc8",
+      "used_by": [
+        "RE_3293D.md",
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "MainPSG_GetNodeOverrideBG",
+      "rva": "0x01effea0",
+      "prologue_hex": "48895c24084889742410574881ec8000",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0xd0",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "MainPSG_GetNodeStatEntries",
+      "rva": "0x01f01b80",
+      "prologue_hex": "48895c241048896c2418488974242057",
+      "category": "main_psg",
+      "notes": "MainPSG vtable +0x180",
+      "used_by": [
+        "RE_3293D.md",
+        "atlas_passive_overrides.cpp"
+      ]
+    },
+    {
+      "name": "Graph_SetGraph",
+      "rva": "0x009955c0",
+      "prologue_hex": "40574883ec304c8bc2488bf948399128",
+      "category": "atlas_cluster",
+      "notes": "Stores active graph* at renderer+0x728",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Graph_SetGraphWithNode",
+      "rva": "0x009956d0",
+      "prologue_hex": "48895c24184889542410555657415441",
+      "category": "atlas_cluster",
+      "notes": "Sets graph with focus node",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Graph_RebuildEdges",
+      "rva": "0x00996790",
+      "prologue_hex": "48895c241048896c2418565741564883",
+      "category": "atlas_cluster",
+      "notes": "Rebuilds graph renderer edges",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Graph_AddClusterGraph",
+      "rva": "0x00996970",
+      "prologue_hex": "48895c24184889542410555657415441",
+      "category": "atlas_cluster",
+      "notes": "Adds cluster subgraph to renderer",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Graph_RemoveClusterGraph",
+      "rva": "0x00996cc0",
+      "prologue_hex": "488bc4488958084c8940184889501055",
+      "category": "atlas_cluster",
+      "notes": "Removes cluster subgraph from renderer",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Atlas_Dtor",
+      "rva": "0x01ef2ed0",
+      "prologue_hex": "48895c240848896c2410488974241857",
+      "category": "atlas_cluster",
+      "notes": "Atlas object destructor (size 0x490)",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "PSG_Dtor",
+      "rva": "0x01ef8e00",
+      "prologue_hex": "48895c2408574883ec20488bd98bfa48",
+      "category": "atlas_cluster",
+      "notes": "MainPSG destructor",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Atlas_Ctor",
+      "rva": "0x01ef2b50",
+      "prologue_hex": "48894c24085553565741544155415641",
+      "category": "atlas_cluster",
+      "notes": "Atlas object constructor (size 0x490)",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "PSG_ForEachClusterGraph",
+      "rva": "0x01efe2b0",
+      "prologue_hex": "48895c24084889742418488954241057",
+      "category": "atlas_cluster",
+      "notes": "Iterates cluster graphs on MainPSG",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "PSG_FindNode",
+      "rva": "0x01efe330",
+      "prologue_hex": "48895c240848896c2410488974242057",
+      "category": "atlas_cluster",
+      "notes": "Finds node by id/is_cluster in MainPSG",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "PSG_OnItemAdded",
+      "rva": "0x01f01440",
+      "prologue_hex": "48895c241048896c2418574883ec2083",
+      "category": "atlas_cluster",
+      "notes": "Inventory observer callback when jewel added",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "PSG_OnItemRemoved",
+      "rva": "0x01f014f0",
+      "prologue_hex": "48895c241848896c2420574883ec2083",
+      "category": "atlas_cluster",
+      "notes": "Inventory observer callback when jewel removed",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "ClusterGraph_Build",
+      "rva": "0x01f16a00",
+      "prologue_hex": "48894c24085553565741544155415641",
+      "category": "atlas_cluster",
+      "notes": "Builds cluster jewel subgraph",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "PassiveSkills_FindById",
+      "rva": "0x0222f300",
+      "prologue_hex": "48895c2420554883ec20488b4108498b",
+      "category": "atlas_cluster",
+      "notes": "Finds PassiveSkills.dat row by string id",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Atlas_GetNodeStats",
+      "rva": "0x01ef5500",
+      "prologue_hex": "4c8bdc49895b08555657415441554156",
+      "category": "atlas_cluster",
+      "notes": "Atlas vtable +0x90: node stat lookup",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "RE_3293D.md",
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "PSG_GetNodeStats",
+      "rva": "0x01efee40",
+      "prologue_hex": "488bc448895810488970185557415441",
+      "category": "atlas_cluster",
+      "notes": "MainPSG vtable +0x90: node stat lookup",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "NodeModsMap_Find",
+      "rva": "0x01f1c3c0",
+      "prologue_hex": "48895c2420564c8b09498bd8488b4108",
+      "category": "atlas_cluster",
+      "notes": "Finds entry in PSG nodeModsMap (+0x228)",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "CG_ApplySmallMods",
+      "rva": "0x01f18740",
+      "prologue_hex": "88542410555356574154415541564157",
+      "category": "atlas_cluster",
+      "notes": "Applies small passive mods on cluster graph",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "CG_CollectAlsoGrant",
+      "rva": "0x01f18a00",
+      "prologue_hex": "48895c2408574883ec20498b4018498d",
+      "category": "atlas_cluster",
+      "notes": "Collects also-grant stats on cluster graph",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "StatContainer_Add",
+      "rva": "0x0242e350",
+      "prologue_hex": "40534883ec204c8b59104c8d5108498b",
+      "category": "atlas_cluster",
+      "notes": "Adds (statId, value) to stat container (OutStatsSet)",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "PSG_FindParentClusterGraph",
+      "rva": "0x01efe560",
+      "prologue_hex": "48895c240848896c2418565741544156",
+      "category": "atlas_cluster",
+      "notes": "Finds parent cluster graph for jewel slot",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Atlas_IsAllocated",
+      "rva": "0x01ef4ab0",
+      "prologue_hex": "48895c2408574883ec2048833a00488b",
+      "category": "atlas_cluster",
+      "notes": "Checks whether node is allocated on Atlas",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Atlas_CanAllocate",
+      "rva": "0x01ef4840",
+      "prologue_hex": "48895c240848896c2418488974242057",
+      "category": "atlas_cluster",
+      "notes": "Checks whether node can be allocated on Atlas",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "Atlas_CanRefund",
+      "rva": "0x01ef4b20",
+      "prologue_hex": "48895c2408488974241848897c242055",
+      "category": "atlas_cluster",
+      "notes": "Checks whether node can be refunded on Atlas",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Atlas_FindNode",
+      "rva": "0x01ef5410",
+      "prologue_hex": "48895c240848896c2410488974242057",
+      "category": "atlas_cluster",
+      "notes": "Finds node in Atlas graph",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Atlas_SyncFromServer",
+      "rva": "0x01ef3040",
+      "prologue_hex": "48895c24105556574154415541564157",
+      "category": "atlas_cluster",
+      "notes": "Syncs allocated nodes, respec, and total points (sub_141EF3040)",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "RE_3293D.md",
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "Atlas_GetGoldRespecCost",
+      "rva": "0x01ef5b10",
+      "prologue_hex": "48895c241048896c2418488974242057",
+      "category": "atlas_cluster",
+      "notes": "Computes gold respec cost for Atlas",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Atlas_AllocateInternal",
+      "rva": "0x01ef4de0",
+      "prologue_hex": "48897c241841564883ec20488b918001",
+      "category": "atlas_cluster",
+      "notes": "Inserts allocated node into Atlas (AtlasAllocateInsert)",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "atlas_masteries.cpp",
+        "RE_SUMMARY_AND_ICON.md"
+      ]
+    },
+    {
+      "name": "Atlas_DeallocateInternal",
+      "rva": "0x01ef3540",
+      "prologue_hex": "48895c2410488974241848897c242055",
+      "category": "atlas_cluster",
+      "notes": "Removes allocated node from Atlas",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "GetClusterNodeId",
+      "rva": "0x01f15060",
+      "prologue_hex": "488bc448895818488948085556574154",
+      "category": "atlas_cluster",
+      "notes": "Returns cluster node ID from graph node",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "GetGoldRespecConfig",
+      "rva": "0x024840d0",
+      "prologue_hex": "40534883ec2065488b042558000000b9",
+      "category": "atlas_cluster",
+      "notes": "Returns gold respec config table",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "GetGroupBgArt",
+      "rva": "0x009e6ec0",
+      "prologue_hex": "4c8bd14183f80877774c8d1d309161ff",
+      "category": "atlas_cluster",
+      "notes": "Returns passive group background art path",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "GetNodeAllocVideo",
+      "rva": "0x009a8c00",
+      "prologue_hex": "48895c241048896c2418488974242057",
+      "category": "atlas_cluster",
+      "notes": "Returns node allocation video path",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "GetNodeAllocSounds",
+      "rva": "0x009a8ed0",
+      "prologue_hex": "488bc448895808488970104889781855",
+      "category": "atlas_cluster",
+      "notes": "Returns node allocation sound paths",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "ClearStaggeredAnims",
+      "rva": "0x00982bf0",
+      "prologue_hex": "40534883ec20488b5108488bd9488b49",
+      "category": "atlas_cluster",
+      "notes": "Clears staggered node animations queue",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "PSG_GetRefundSubtree",
+      "rva": "0x01f034e0",
+      "prologue_hex": "48895c24084489442418555657415441",
+      "category": "atlas_cluster",
+      "notes": "Computes refund subtree for jewel slot",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "UI_RefundSubtreePC",
+      "rva": "0x00305a80",
+      "prologue_hex": "4055535657415441564157488dac2490",
+      "category": "atlas_cluster",
+      "notes": "PC UI refund subtree handler",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "UI_RefundSubtreeConsole",
+      "rva": "0x003061d0",
+      "prologue_hex": "488bc448895808488970105557415441",
+      "category": "atlas_cluster",
+      "notes": "Console UI refund subtree handler",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Inventory_CanPlaceItem",
+      "rva": "0x01d65f80",
+      "prologue_hex": "48895c240844894c2420448944241855",
+      "category": "inventory",
+      "notes": "Checks whether item can be placed in inventory slot",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "InventorySet_Lookup",
+      "rva": "0x01d65830",
+      "prologue_hex": "48895c241048896c2418565741564883",
+      "category": "inventory",
+      "notes": "Looks up inventory by id",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "AssignPassiveJewelSlots",
+      "rva": "0x00307dd0",
+      "prologue_hex": "40534883ec60488d05937ad6020f2974",
+      "category": "atlas_cluster",
+      "notes": "Loads PassiveJewelSlots.dat table",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "LookupPassiveJewelSlot",
+      "rva": "0x0225b3e0",
+      "prologue_hex": "48895c240848896c2410488974241857",
+      "category": "atlas_cluster",
+      "notes": "Looks up row in PassiveJewelSlots.dat",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Entity_GetBase",
+      "rva": "0x00140f90",
+      "prologue_hex": "48895c2418574883ec20488bf94883c1",
+      "category": "components",
+      "notes": "Entity -> Base component",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Entity_GetMods",
+      "rva": "0x0013fb60",
+      "prologue_hex": "48895c2418574883ec20488bf94883c1",
+      "category": "components",
+      "notes": "Entity -> Mods component",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Entity_GetLocalStats",
+      "rva": "0x00309200",
+      "prologue_hex": "48895c2418574883ec20488bf94883c1",
+      "category": "components",
+      "notes": "Entity -> LocalStats component",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Mods_EnsureDeserialised",
+      "rva": "0x021e82a0",
+      "prologue_hex": "40534883ec4080b9e202000000488bd9",
+      "category": "components",
+      "notes": "Ensures Mods component is deserialised",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Mods_RefreshStats",
+      "rva": "0x02205b40",
+      "prologue_hex": "48895c2408574883ec60488bd94883b9",
+      "category": "components",
+      "notes": "Refreshes Mods stats block",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Base_GetItemClass",
+      "rva": "0x023bf520",
+      "prologue_hex": "40574883ec2048833900488bf9750bb8",
+      "category": "components",
+      "notes": "Returns item class from Base row ref",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Entity_GetObjectType",
+      "rva": "0x001297c0",
+      "prologue_hex": "48895c2408574883ec20488b39488bd9",
+      "category": "components",
+      "notes": "Returns DAT object / entity object type (GetDatObject)",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "ResourceMgr_Instance",
+      "rva": "0x021d6540",
+      "prologue_hex": "4883ec2865488b042558000000b91000",
+      "category": "files",
+      "notes": "Resource manager singleton accessor",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "atlas_masteries.cpp",
+        "atlas_passive_overrides.cpp"
+      ]
+    },
+    {
+      "name": "GetExpansionJewelsTable",
+      "rva": "0x016f1a70",
+      "prologue_hex": "48895c24184c894c2420555657415441",
+      "category": "atlas_cluster",
+      "notes": "Loads PassiveTreeExpansionJewels.dat",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "GetExpansionSkillsTable",
+      "rva": "0x00e1f2e0",
+      "prologue_hex": "48895c24184c894c2420555657415441",
+      "category": "atlas_cluster",
+      "notes": "Loads PassiveTreeExpansionSkills.dat",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "ExpansionJewels_Find",
+      "rva": "0x00833450",
+      "prologue_hex": "48895c24184889742420574883ec2048",
+      "category": "atlas_cluster",
+      "notes": "Finds entry in PassiveTreeExpansionJewels map",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Graph_DrawEdge",
+      "rva": "0x0099b390",
+      "prologue_hex": "488bc448895820488950105556574154",
+      "category": "atlas_cluster",
+      "notes": "Draws edge between passive graph nodes",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "Renderer_FindNodeUI",
+      "rva": "0x0098d470",
+      "prologue_hex": "48895c240848896c2410488974241848",
+      "category": "atlas_cluster",
+      "notes": "Finds PassiveSkillNodeUI by NodeRef",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "NotifyUnspentPoints",
+      "rva": "0x01f1a9c0",
+      "prologue_hex": "48895c240848896c2418488954241056",
+      "category": "atlas_cluster",
+      "notes": "Notifies UI of unspent Atlas/passive points",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    },
+    {
+      "name": "world.camera_look_at_update",
+      "rva": "0x00fd5030",
+      "prologue_hex": "488bc448895808488970104889781855",
+      "category": "camera",
+      "notes": "FollowCamera::LookAtUpdate",
+      "used_by": [
+        "live_camera_pose.cpp",
+        "address_table.cpp"
+      ]
+    },
+    {
+      "name": "world.camera_proj_follow",
+      "rva": "0x00fd4e20",
+      "prologue_hex": "488bc44889580855488d68a14881ecf0",
+      "category": "camera",
+      "notes": "FollowCamera projection update",
+      "used_by": [
+        "live_camera_pose.cpp",
+        "address_table.cpp"
+      ]
+    },
+    {
+      "name": "components.get_positioned",
+      "rva": "0x0020f350",
+      "prologue_hex": "48895c2418574883ec20488bf94883c1",
+      "category": "components",
+      "notes": "Entity -> Positioned component",
+      "used_by": [
+        "live_camera_pose.cpp",
+        "address_table.cpp"
+      ]
+    },
+    {
+      "name": "components.get_render",
+      "rva": "0x0013fdc0",
+      "prologue_hex": "48895c2418574883ec20488bf94883c1",
+      "category": "components",
+      "notes": "Entity -> Render component",
+      "used_by": [
+        "live_camera_pose.cpp",
+        "address_table.cpp"
+      ]
+    },
+    {
+      "name": "ClusterGraphBuildSmallMasterySkip",
+      "rva": "0x01f1720b",
+      "prologue_hex": "7438",
+      "category": "patch_site",
+      "notes": "Inside ClusterGraph_Build: preceded by 44 39 65 c0; NOPing 74 38 enables Small Atlas cluster category icons",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ]
+    }
+  ],
+  "vtables": {
+    "AtlasPassiveTree": {
+      "rva": "0x035c1670",
+      "notes": "Atlas passive tree graph vtable (object size 0x490)",
+      "used_by": [
+        "atlas_masteries.cpp",
+        "atlas_passive_overrides.cpp",
+        "atlas_cluster_jewels.cpp",
+        "RE_3293D.md",
+        "RE_SUMMARY_AND_ICON.md"
+      ],
+      "slots": {
+        "+0x90": {
+          "name": "AtlasGetNodeStats",
+          "target_rva": "0x01ef5500"
+        },
+        "+0xa8": {
+          "name": "GetNodeOverride",
+          "target_rva": "0x008d4390"
+        },
+        "+0xb8": {
+          "name": "AtlasGetNodeName",
+          "target_rva": "0x01ef5700"
+        },
+        "+0xc0": {
+          "name": "AtlasGetNodeIcon",
+          "target_rva": "0x01ef5790"
+        },
+        "+0xc8": {
+          "name": "AtlasGetNodeFlavourOrAltIcon",
+          "target_rva": "0x01ef57f0"
+        },
+        "+0xd0": {
+          "name": "GetNodeOverrideBG",
+          "target_rva": "0x008d4390"
+        },
+        "+0x140": {
+          "name": "AllocateMasteryEffect",
+          "target_rva": "0x000ed720"
+        },
+        "+0x148": {
+          "name": "CanAllocateMasteryEffect",
+          "target_rva": "0x000ed720"
+        },
+        "+0x150": {
+          "name": "CanOpenMasteryPopup",
+          "target_rva": "0x000ed720"
+        },
+        "+0x158": {
+          "name": "IsMasteryEffectNotAllocated",
+          "target_rva": "0x000ed720"
+        },
+        "+0x180": {
+          "name": "GetNodeStatEntries",
+          "target_rva": "0x008d4390"
+        },
+        "+0x188": {
+          "name": "GetAvailableMasteryEffects",
+          "target_rva": "0x00e6e280"
+        }
+      }
+    },
+    "MainPSG": {
+      "rva": "0x035c1b30",
+      "notes": "Main passive skill graph vtable",
+      "used_by": [
+        "atlas_cluster_jewels.cpp",
+        "RE_3293D.md",
+        "RE_SUMMARY_AND_ICON.md"
+      ],
+      "slots": {
+        "+0x90": {
+          "name": "PsgGetNodeStats",
+          "target_rva": "0x01efee40"
+        },
+        "+0xa8": {
+          "name": "GetNodeOverride",
+          "target_rva": "0x01efc790"
+        },
+        "+0xb8": {
+          "name": "GetNodeName",
+          "target_rva": "0x01eff520"
+        },
+        "+0xc0": {
+          "name": "GetNodeIcon",
+          "target_rva": "0x01eff8e0"
+        },
+        "+0xc8": {
+          "name": "GetNodeFlavourOrAltIcon",
+          "target_rva": "0x01effbe0"
+        },
+        "+0xd0": {
+          "name": "GetNodeOverrideBG",
+          "target_rva": "0x01effea0"
+        },
+        "+0x140": {
+          "name": "AllocateMasteryEffect",
+          "target_rva": "0x01efa510"
+        },
+        "+0x148": {
+          "name": "CanAllocateMasteryEffect",
+          "target_rva": "0x01efc480"
+        },
+        "+0x150": {
+          "name": "CanOpenMasteryPopup",
+          "target_rva": "0x01efc440"
+        },
+        "+0x158": {
+          "name": "IsMasteryEffectNotAllocated",
+          "target_rva": "0x01efc620"
+        },
+        "+0x180": {
+          "name": "GetNodeStatEntries",
+          "target_rva": "0x01f01b80"
+        },
+        "+0x188": {
+          "name": "GetAvailableMasteryEffects",
+          "target_rva": "0x01efd680"
+        }
+      }
+    },
+    "AtlasSummaryPanel": {
+      "rva": "0x03153138",
+      "notes": "Atlas Summary Panel UI vtable (ctor 0x007cae70, dtor 0x007cbcb0, bind 0x007cbd90)",
+      "used_by": [
+        "RE_SUMMARY_AND_ICON.md"
+      ],
+      "slots": {}
+    },
+    "UseItemOnNodeConfirmCb": {
+      "rva": "0x03182f48",
+      "notes": "std::function confirm callback vtable built by TryUseItemOnNode; slot +0x10 = sub_1409C9040",
+      "used_by": [
+        "RE_3293D.md"
+      ],
+      "slots": {
+        "+0x10": {
+          "name": "EmitUseCurrencyOnNodePacket",
+          "target_rva": "0x009c9040"
+        }
+      }
+    },
+    "ForEachClusterGraph_PcRemove": {
+      "rva": "0x0318eec0",
+      "notes": "std::function _Impl vtable for PassiveShellPC remove caller",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ],
+      "slots": {}
+    },
+    "ForEachClusterGraph_PcAdd": {
+      "rva": "0x0318e638",
+      "notes": "std::function _Impl vtable for PassiveShellPC add caller",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ],
+      "slots": {}
+    },
+    "ForEachClusterGraph_ConsoleRemove": {
+      "rva": "0x03182848",
+      "notes": "std::function _Impl vtable for PassiveShellConsole remove caller",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ],
+      "slots": {}
+    },
+    "ForEachClusterGraph_ConsoleAdd": {
+      "rva": "0x0317f608",
+      "notes": "std::function _Impl vtable for PassiveShellConsole add caller",
+      "used_by": [
+        "atlas_cluster_jewels.cpp"
+      ],
+      "slots": {}
+    }
+  },
+  "data": [
+    {
+      "name": "RefStamp",
+      "rva": "0x03a6b028",
+      "category": "data",
+      "notes": "Intrusive refcount stamp global",
+      "used_by": [
+        "atlas_masteries.cpp"
+      ]
+    },
+    {
+      "name": "frame.state_stack_global",
+      "rva": "0x045d6fc0",
+      "category": "data",
+      "notes": "StateStack global pointer",
+      "used_by": [
+        "live_camera_pose.cpp",
+        "address_table.cpp"
+      ]
+    },
+    {
+      "name": "PacketVtable_C2S_0x0077",
+      "rva": "0x035cac80",
+      "category": "vtable_ref",
+      "notes": "C->S 0x0077 packet vtable",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    },
+    {
+      "name": "PacketVtable_C2S_0x0078",
+      "rva": "0x035cad40",
+      "category": "vtable_ref",
+      "notes": "C->S 0x0078 packet vtable",
+      "used_by": [
+        "RE_3293D.md"
+      ]
+    }
+  ]
+}

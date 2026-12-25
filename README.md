@@ -182,6 +182,17 @@ fresh round finds zero actionable issues and all required checks pass. Only then
 feedback, run the sequential retrospective gate to update the prompts and add regression checks before
 fixing.
 
+## Productivity tools
+
+- [CoreHarnessKit](checks/core-harness/README.md) — reusable .NET adversarial test kit (`FaultingWorldOutput`, `CoopAreaFixture`, `SaveLockProbe`, `HarnessRunner`) with self-tests.
+- [LiveSession](robot/live_session.py) — context manager for live robot runs with safe port allocation, user-client guard (`LOCALEXILE_CLIENT_ROOT`), lock management, SHA-256 backups, and `gm-commands` staging.
+- [robot_bridge_client.py](robot/robot_bridge_client.py) — Python client for the optional LECE native-shim bridge.
+- [preflight.py](checks/reviews/preflight.py) — pre-push / review preflight checks.
+- [verify-hand.py](checks/hand/verify-hand.py) — declarative hand-check runner driven by JSON manifests (see [example.json](checks/hand/manifests/example.json)).
+- [verify_symbols.py](re/verify_symbols.py) + [poe_3293d_symbols.json](re/poe_3293d_symbols.json) — PE symbol ledger and verifier for 3.29.3d.
+- [trace_slice.py](robot/trace_slice.py) — Extreme Trace Phase 1 CLI aligning client NDJSON traces, gateway logs, and WGC QPC frame timestamps (opt-in via `ROBOT_TRACE`).
+- LECE native-shim companions (`LECE_TRACE` / `LECE_ROBOT_PORT`) are configured in the optional LocalExile-ClientExtender shim.
+
 ## Diagnostics
 
 These checks run without starting a game. Enter your Core path when prompted.

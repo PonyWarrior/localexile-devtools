@@ -1,0 +1,4 @@
+bin/
+obj/
+CoreHarnessKit.SelfTests/bin/
+CoreHarnessKit.SelfTests/obj/
