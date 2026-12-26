@@ -192,7 +192,7 @@ checks pass. Only then push. After maintainer feedback, run the two-tier sequent
 - [hardening_warn.py](checks/hardening_warn.py) — heuristic H1–H11 scanner for added diff lines (incl. `ExecutionContext.SuppressFlow()` guard check).
 - [verify-hand.py](checks/hand/verify-hand.py) — declarative hand-check runner driven by JSON manifests with mandatory F9 ShadowPlay Extreme Trace marker checks (see [example.json](checks/hand/manifests/example.json)).
 - [verify_symbols.py](re/verify_symbols.py) + [poe_3293d_symbols.json](re/poe_3293d_symbols.json) — PE symbol ledger and verifier for 3.29.3d.
-- [trace_slice.py](robot/trace_slice.py) — Extreme Trace Phase 1 CLI aligning client NDJSON traces, gateway logs, and WGC QPC frame timestamps (opt-in via `ROBOT_TRACE`).
+- [trace_slice.py](robot/trace_slice.py) — Extreme Trace CLI aligning client NDJSON traces, gateway logs, and WGC QPC frame timestamps (opt-in via `ROBOT_TRACE`).
 - LECE native-shim companions (`LECE_TRACE` / `LECE_ROBOT_PORT`) are configured in the optional LocalExile-ClientExtender shim.
 
 ## Diagnostics

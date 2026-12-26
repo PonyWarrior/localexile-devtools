@@ -32,7 +32,7 @@ DEFAULT_SERVER_DB_PREFIXES = ("characters.db", "client.db")
 DEFAULT_LOCK = ROOT / "robot/client-lock.ps1"
 PS = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass"]
 
-# Real markers emitted by extreme_trace.cpp (Phase 1 MVP + crash-safe ShadowPlay auto-dump).
+# Real markers emitted by extreme_trace.cpp (ShadowPlay ring dump + fatal-crash auto-dump).
 TRACE_REQUIRED_MARKERS: tuple[bytes, ...] = (
     b"LECE_TRACE_RING_SEC",
     b"LECE_TRACE_DUMP_VK",
