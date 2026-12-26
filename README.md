@@ -3,7 +3,7 @@
 Use these tools to find [LocalExile](https://github.com/LocalExile/LocalExile) issues, test changes
 in a real game client, monitor local servers and review a PR before pushing.
 
-[Setup](#setup) | [Robot tests](#robot-tests) | [Worktrees](#worktrees) | [Stack monitor](#stack-monitor) | [GitHub tracker](#github-tracker) | [PR review](#pr-review) | [Diagnostics](#diagnostics)
+[Setup](#setup) | [Robot tests](#robot-tests) | [Extreme Trace](#extreme-trace) | [Hand checks](#hand-checks) | [CoreHarnessKit](#coreharnesskit) | [Worktrees](#worktrees) | [Stack monitor](#stack-monitor) | [GitHub tracker](#github-tracker) | [PR review & preflight](#pr-review--preflight) | [RE symbol ledger](#re-symbol-ledger) | [Diagnostics](#diagnostics)
 
 ## Setup
 
@@ -83,6 +83,114 @@ to window input. See [backends](robot/README.md#backends) and [optional overlay 
   with left, top, width and height in pixels.
 - **Fake focus** lets the window backend send input while you work elsewhere. The robot loads
   [fakefocus.py](robot/fakefocus.py) automatically when needed.
+
+### Audio muting (`robot/mute_pid.py`)
+
+Silences Windows WASAPI audio sessions for robot game clients so automated runs never play into your
+speakers or headset (pure `ctypes` + Core Audio COM, no extra dependencies).
+
+```powershell
+# Mute (1) or unmute (0) a specific game PID
+python robot/mute_pid.py <pid> 1
+
+# Continuously mute all agent client sessions (polling interval in seconds, default 0.25)
+python robot/mute_pid.py --watch-agents 0.25
+```
+
+### Video capture (`robot/video_capture.py` & `robot/capture/wgc_capture.cpp`)
+
+Captures targeted H.264 MP4 clips per-HWND via Windows Graphics Capture (`wgc_capture.exe`, built
+from [wgc_capture.cpp](robot/capture/wgc_capture.cpp)) with automatic `PrintWindow` fallback,
+optional per-PID WASAPI loopback audio, rolling ring-buffer recording, and QPC frame timestamps.
+Use `PRESETS` (`ui`, `combat`, `ring`) from Python scenarios; override the encoder or backend with
+`ROBOT_VIDEO_ENCODER`, `ROBOT_FFMPEG`, or `ROBOT_VIDEO_BACKEND=printwindow`.
+
+### Reusable live sessions (`robot/live_session.py`)
+
+Python context manager for custom live robot scripts. Handles Hyper-V-safe port allocation, user-client
+protection (`LOCALEXILE_CLIENT_ROOT`), client lock acquire/release, SHA-256 file & DB backups with
+guaranteed restore on exit, temporary `gm-commands` staging (`LOCALEXILE_SERVER_ROOT`), and Extreme
+Trace environment wiring.
+
+```python
+from pathlib import Path
+from robot.live_session import LiveSession
+
+with LiveSession(
+    owner="my-check",
+    checkout=Path("<core-worktree>"),
+    client_dir=Path("<agent-client-copy>"),
+) as sess:
+    # sess.port_base, sess.env, sess.verify_logs(...)
+    ...
+```
+
+### Robot Bridge client (`robot/robot_bridge_client.py`)
+
+Stdlib-only TCP JSON-lines client for the optional ClientExtender localhost bridge
+(`LECE_ROBOT_PORT`). Supports background input (`move`, `click`, `key`, `text`), trace dumps
+(`trace_dump`), and UI inspection (`query_ui`, `query_atlas_nodes`, `query_tooltip`,
+`query_atlas_summary`).
+
+```python
+from robot.robot_bridge_client import RobotBridgeClient
+
+with RobotBridgeClient(port=27411) as bridge:
+    print(bridge.ping())
+    print(bridge.query_ui())
+    bridge.key(0x49)  # 'I'
+    bridge.trace_dump()
+```
+
+## Extreme Trace
+
+Aligns ClientExtender native-shim NDJSON traces (including `F9` ShadowPlay ring dumps and fatal-crash
+auto-dumps), server `live-gateway.log` packets, and WGC QPC frame timestamps onto a single timeline.
+Enable trace wiring in robot runs with `ROBOT_TRACE=1` (and `LECE_TRACE` in the optional
+ClientExtender native shim).
+
+```powershell
+python robot/trace_slice.py --trace lece_trace.ndjson --gateway live-gateway.log --timestamps frames.timestamps.txt --summary --clicks --hooks --packets
+python robot/trace_slice.py --trace lece_trace.ndjson --around 12.5 --window 4.0 --out slice.txt
+```
+
+## Hand checks
+
+[verify-hand.py](checks/hand/verify-hand.py) runs declarative human verification sessions from JSON
+manifests (see [example.json](checks/hand/manifests/example.json)). It keeps `-PortBase 0` so
+`Game.patched.exe` connects to stock Auth `20493`, picks the first free TCP port `>= 22001` outside
+Windows `netsh` excluded ranges for `Game_PATCH_URL` / `Game_PATCH_WEB_ROOT`, stages files with
+SHA-256 backup/restore, and enforces the `F9` ShadowPlay Extreme Trace binary marker guard on staged
+native shims. Set `LOCALEXILE_CLIENT_ROOT` (or `client_dir` in the manifest) to your test client.
+
+```powershell
+# Validate manifest, hashes, and Extreme Trace markers without launching
+python checks/hand/verify-hand.py checks/hand/manifests/example.json --dry-run
+
+# Stage files, start the server stack, and launch the client (--trace forces trace env on)
+python checks/hand/verify-hand.py checks/hand/manifests/example.json --start --trace
+
+# Stop the stack and restore all backed-up files with SHA-256 verification
+python checks/hand/verify-hand.py checks/hand/manifests/example.json --stop
+```
+
+Pass `--allow-no-trace` only when intentionally testing a shim without Extreme Trace compiled in.
+
+## CoreHarnessKit
+
+Reusable .NET adversarial test kit under [checks/core-harness/](checks/core-harness/README.md) for
+local Core PR scratch harnesses (Core forbids committing `tests/`). Provides `FaultingWorldOutput`,
+`FakePeer`, `CoopAreaFixture`, `SaveLockProbe`, and `HarnessRunner`.
+
+```powershell
+# Run a scratch harness that references checks/core-harness/CoreHarnessKit.csproj
+dotnet run -nodeReuse:false -p:CoreRepoRoot=<core-worktree-path>
+
+# Run CoreHarnessKit's own self-tests
+dotnet run -c Release -nodeReuse:false --project checks/core-harness/CoreHarnessKit.SelfTests/CoreHarnessKit.SelfTests.csproj -p:CoreRepoRoot=<core-worktree-path>
+```
+
+See [checks/core-harness/README.md](checks/core-harness/README.md) for a complete `csproj` and `Program.cs` template.
 
 ## Worktrees
 
@@ -171,29 +279,64 @@ fork's remote `main` through `gh`.** Leave it empty to skip remote updates.
 The script calls [sync-alerts.py](tracker/sync-alerts.py) to flag overlapping files and issue
 numbers. Read each `ALERT` to decide which branch needs another test or rebase.
 
-## PR review
+## PR review & preflight
 
-Read [contributor practices](AGENTS.md) for issue claims, testing and handoff.
+Read [contributor practices](AGENTS.md) for issue claims, testing, and handoff.
 Give the [review guide](review/AGENTS.md) and its reusable prompt templates in `review/prompts/`
 (`_implementation.md`, `_design-challenge.md`, `_diff-review.md`, `_hardening-pass.md`) to your agent or
-follow them yourself. Use [post-review.py](review/post-review.py) to post UTF-8 no-BOM reviews (or PR reply comments with
-`--comment`) with read-back verification. Run [preflight.py](checks/reviews/preflight.py) and
-[hardening_warn.py](checks/hardening_warn.py) before dispatching reviewers. Fix every valid finding and repeat
-both adversarial passes on the full diff until a fresh round finds zero actionable issues and all required
-checks pass. Only then push. After maintainer feedback, run the two-tier sequential retrospective gate
-(Standard vs Emergency) to update prompts and checks before fixing.
+follow them yourself. Fix every valid finding and repeat both adversarial passes on the full diff until a
+fresh round finds zero actionable issues and all required checks pass. Only then push. After maintainer
+feedback, run the two-tier sequential retrospective gate (Standard vs Emergency) to update prompts and
+checks before fixing.
 
-## Productivity tools
+### Mechanical preflight (`checks/reviews/preflight.py`)
 
-- [CoreHarnessKit](checks/core-harness/README.md) — reusable .NET adversarial test kit (`FaultingWorldOutput`, `CoopAreaFixture`, `SaveLockProbe`, `HarnessRunner`) with self-tests.
-- [LiveSession](robot/live_session.py) — context manager for live robot runs with safe port allocation, user-client guard (`LOCALEXILE_CLIENT_ROOT`), lock management, SHA-256 backups, and `gm-commands` staging.
-- [robot_bridge_client.py](robot/robot_bridge_client.py) — Python client for the optional LECE native-shim bridge.
-- [preflight.py](checks/reviews/preflight.py) — pre-push / review preflight checks (incl. `DRAFT-LAYER-MISMATCH`).
-- [hardening_warn.py](checks/hardening_warn.py) — heuristic H1–H11 scanner for added diff lines (incl. `ExecutionContext.SuppressFlow()` guard check).
-- [verify-hand.py](checks/hand/verify-hand.py) — declarative hand-check runner driven by JSON manifests with mandatory F9 ShadowPlay Extreme Trace marker checks (see [example.json](checks/hand/manifests/example.json)).
-- [verify_symbols.py](re/verify_symbols.py) + [poe_3293d_symbols.json](re/poe_3293d_symbols.json) — PE symbol ledger and verifier for 3.29.3d.
-- [trace_slice.py](robot/trace_slice.py) — Extreme Trace CLI aligning client NDJSON traces, gateway logs, and WGC QPC frame timestamps (opt-in via `ROBOT_TRACE`).
-- LECE native-shim companions (`LECE_TRACE` / `LECE_ROBOT_PORT`) are configured in the optional LocalExile-ClientExtender shim.
+Runs mechanical diff and PR-draft checks before LLM review or push (line length `>120`, banned patterns,
+SHA/project-count accuracy, `#N` auto-link guards, and `DRAFT-LAYER-MISMATCH` when `src/` is touched
+with a `Module`-only layer declaration).
+
+```powershell
+python checks/reviews/preflight.py --repo <checkout-path> --base origin/main --head HEAD --draft pr-draft.md --repo-kind core
+python checks/reviews/preflight.py --repo <checkout-path> --base origin/main --warn-only --json
+```
+
+### Hardening diff warnings (`checks/hardening_warn.py`)
+
+Heuristic H1–H11 scanner for added diff lines (including `ExecutionContext.SuppressFlow()` leaks via
+the `SUPPRESS_FLOW` guard).
+
+```powershell
+python checks/hardening_warn.py --repo <checkout-path> --base origin/main --head HEAD
+python checks/hardening_warn.py --self-test
+```
+
+### Posting reviews and comments (`review/post-review.py`)
+
+Posts UTF-8 no-BOM GitHub PR reviews or issue comments via `gh`, rejects unintended `#N` auto-links
+(`--allow-item-hashes` to override), and reads back the posted body to verify integrity.
+
+```powershell
+# Submit a new PR review
+python review/post-review.py --repo LocalExile/LocalExile --pr 1234 --event REQUEST_CHANGES --commit-id <head-sha> --body-file review.md
+
+# Update an existing review body
+python review/post-review.py --repo LocalExile/LocalExile --pr 1234 --review-id <review-id> --body-file review.md
+
+# Post a PR/issue comment
+python review/post-review.py --repo LocalExile/LocalExile --pr 1234 --comment --body-file reply.md
+```
+
+## RE symbol ledger
+
+[poe_3293d_symbols.json](re/poe_3293d_symbols.json) tracks verified PoE 3.29.3d function RVAs, vtable
+slots, and data pointers. [verify_symbols.py](re/verify_symbols.py) validates the ledger against a
+stock `PathOfExileSteam.exe` (read-only) and optionally scans a ClientExtender source tree for
+hardcoded RVAs/VAs missing from the ledger.
+
+```powershell
+python re/verify_symbols.py --exe "<path-to>\PathOfExileSteam.exe"
+python re/verify_symbols.py --exe "<path-to>\PathOfExileSteam.exe" --skip-sha256 --lece-src "<lece-checkout>\src"
+```
 
 ## Diagnostics
 
@@ -205,6 +348,12 @@ These checks run without starting a game. Enter your Core path when prompted.
 | Simulate the ClientExtender control interface | `python robot/test_lece.py` |
 | Check Core client-control compatibility with LECE 1.6.0 hooks | `node robot/test_client_control.cjs (Read-Host "Core checkout")` |
 | Test crash dialog detection using temporary Windows dialogs | `python robot/selftest_exception.py` |
+| Test LiveSession, Robot Bridge client, and trace_slice offline | `python -m unittest discover -s robot/tests -p "test_*.py" -v` |
+| Test review preflight checks offline | `python -m unittest discover -s checks/reviews -p "test_*.py" -v` |
+| Test hardening diff scanner self-check | `python checks/hardening_warn.py --self-test` |
+| Test declarative hand-check runner offline | `python -m unittest discover -s checks/hand -p "test_*.py" -v` |
+| Test RE symbol ledger verifier offline | `python -m unittest discover -s re -p "test_*.py" -v` |
+| Run CoreHarnessKit self-tests | `dotnet run -c Release -nodeReuse:false --project checks/core-harness/CoreHarnessKit.SelfTests/CoreHarnessKit.SelfTests.csproj -p:CoreRepoRoot=(Read-Host "Core checkout")` |
 | Check GPU counter parsing and FPS calculations | `python stacks/monitor.py --self-check` |
 | Test watcher and noise filter behaviour offline | `node tracker/test_watch.mjs` and `node tracker/test_filter.mjs` |
 
