@@ -80,6 +80,18 @@ See [`review/AGENTS.md`](review/AGENTS.md) for the full self-review, PR-review, 
 - **Complete automated checks before human hand checks:** Verify edge cases automatically first, stage hand checks
   via `checks/hand/verify-hand.py` (which enforces F9 ShadowPlay Extreme Trace binary markers by default), and
   apply the 6-point Live & Visual Verification Checklist in [`review/AGENTS.md`](review/AGENTS.md) before opening a PR.
+- **Combined-Surface & Matrix Verification:**
+  - **Combined-surface live run:** Any feature sharing a host surface (passive/atlas tree, HUD, panel, overlay)
+    must pass one live run with all coexisting features physically active simultaneously (never siloed-only runs).
+  - **State × Modifier × Mode × Input matrix:** Use `robot/matrix_runner.py` instead of linear happy-path scripts;
+    every escaped bug adds a matrix cell.
+  - **Exhaustive catalog sweep:** Sweep 100% of catalog/DAT/PSG entries offline before live testing (never rely on
+    one sample node).
+  - **Stock-parity + audio/animation assertions:** When mirroring a stock PoE mechanic, compare side-by-side against
+    stock behavior and assert sound (`assert_audio_fired`) + transient animation (`assert_animation_frames`) via
+    `robot/live_session.py`.
+  - **Pre-hand-check gate:** Run `python checks/hand/verify-hand.py <manifest> --precheck` (F9 markers, DLL SHA,
+    plus `--matrix-report` / `--catalog-report` when provided) before asking the human to run a hand check.
 - **Honest PR evidence:** Back every PR claim with exact-HEAD test/live evidence, state any remaining unknowns
   honestly, and do not list items as `untested` unless genuinely unreachable in-game.
 

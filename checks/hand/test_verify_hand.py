@@ -213,6 +213,72 @@ class VerifyHandTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "server_worktree"):
                 verify_hand.load_manifest(p)
 
+    def test_validate_json_report_pass_and_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ok_path = root / "ok.json"
+            ok_path.write_text(
+                json.dumps({"status": "PASS", "passed": 4, "failed": 0, "skipped": 0}),
+                encoding="utf-8",
+            )
+            data = verify_hand.validate_json_report(ok_path, "matrix")
+            self.assertEqual(data["passed"], 4)
+
+            fail_path = root / "fail.json"
+            fail_path.write_text(
+                json.dumps({"status": "FAIL", "passed": 3, "failed": 1, "skipped": 0}),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(RuntimeError, "did not pass"):
+                verify_hand.validate_json_report(fail_path, "matrix")
+
+            bad_status = root / "bad_status.json"
+            bad_status.write_text(
+                json.dumps({"status": "PASS", "passed": 3, "failed": 2}),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(RuntimeError, "did not pass"):
+                verify_hand.validate_json_report(bad_status, "catalog")
+
+            with self.assertRaisesRegex(RuntimeError, "Missing matrix report"):
+                verify_hand.validate_json_report(root / "missing.json", "matrix")
+
+    def test_precheck_cli_validates_optional_reports(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _base, _client, _wt, _state, manifest = self._make_fixture(root)
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            matrix_ok = root / "matrix_ok.json"
+            matrix_ok.write_text(
+                json.dumps({"status": "PASS", "passed": 2, "failed": 0, "skipped": 0}),
+                encoding="utf-8",
+            )
+            catalog_fail = root / "catalog_fail.json"
+            catalog_fail.write_text(
+                json.dumps({"status": "FAIL", "passed": 10, "failed": 1, "skipped": 0}),
+                encoding="utf-8",
+            )
+
+            rc_ok = verify_hand.main([
+                str(manifest_path),
+                "--precheck",
+                "--matrix-report",
+                str(matrix_ok),
+            ])
+            self.assertEqual(rc_ok, 0)
+
+            rc_fail = verify_hand.main([
+                str(manifest_path),
+                "--precheck",
+                "--matrix-report",
+                str(matrix_ok),
+                "--catalog-report",
+                str(catalog_fail),
+            ])
+            self.assertEqual(rc_fail, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

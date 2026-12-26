@@ -752,17 +752,40 @@ def _print_summary(
             print(f"    [mod] Mods/Binaries/{mod['name']} -> {resolve_path(mod['src'])}")
 
 
-def _parse_args(argv: list[str]) -> tuple[Path, str, bool, bool]:
+def validate_json_report(report_path: Path, label: str) -> dict:
+    """Validate a matrix or catalog JSON report has status == 'PASS' and failed == 0."""
+    if not report_path.is_file():
+        raise RuntimeError(f"Missing {label} report: {report_path}")
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise RuntimeError(f"Invalid {label} report (expected JSON object): {report_path}")
+    status = data.get("status")
+    failed = data.get("failed")
+    if status != "PASS" or not isinstance(failed, int) or isinstance(failed, bool) or failed != 0:
+        raise RuntimeError(
+            f"{label} report did not pass ({report_path}): status={status!r}, failed={failed!r}"
+        )
+    return data
+
+
+def _parse_args(
+    argv: list[str],
+) -> tuple[Path, str, bool, bool, Path | None, Path | None]:
     if not argv:
         raise SystemExit(
-            "Usage: verify-hand.py <manifest.json> [--start | --stop | --dry-run] [--trace] [--allow-no-trace]"
+            "Usage: verify-hand.py <manifest.json> [--start | --stop | --dry-run | --precheck] "
+            "[--trace] [--allow-no-trace] [--matrix-report <path>] [--catalog-report <path>]"
         )
     manifest_path = Path(argv[0])
     action: str | None = None
     force_trace = False
     allow_no_trace = False
-    for arg in argv[1:]:
-        if arg in ("--start", "--stop", "--dry-run"):
+    matrix_report: Path | None = None
+    catalog_report: Path | None = None
+    i = 1
+    while i < len(argv):
+        arg = argv[i]
+        if arg in ("--start", "--stop", "--dry-run", "--precheck"):
             if action is not None and action != arg:
                 raise SystemExit(f"Conflicting flags: {action} and {arg}")
             action = arg
@@ -770,22 +793,40 @@ def _parse_args(argv: list[str]) -> tuple[Path, str, bool, bool]:
             force_trace = True
         elif arg == "--allow-no-trace":
             allow_no_trace = True
+        elif arg == "--matrix-report":
+            i += 1
+            if i >= len(argv):
+                raise SystemExit("--matrix-report requires a path")
+            matrix_report = Path(argv[i])
+        elif arg == "--catalog-report":
+            i += 1
+            if i >= len(argv):
+                raise SystemExit("--catalog-report requires a path")
+            catalog_report = Path(argv[i])
         else:
             raise SystemExit(f"Unknown argument: {arg}")
+        i += 1
     if action is None:
-        raise SystemExit("Specify one of --dry-run, --start, or --stop")
-    return manifest_path, action, force_trace, allow_no_trace
+        raise SystemExit("Specify one of --dry-run, --precheck, --start, or --stop")
+    return manifest_path, action, force_trace, allow_no_trace, matrix_report, catalog_report
 
 
 def main(argv: list[str]) -> int:
-    manifest_path, action, force_trace, allow_no_trace = _parse_args(argv)
+    (
+        manifest_path,
+        action,
+        force_trace,
+        allow_no_trace,
+        matrix_report,
+        catalog_report,
+    ) = _parse_args(argv)
     manifest = load_manifest(manifest_path)
     state_dir = resolve_path(manifest["state_dir"])
     port_base = int(manifest["port_base"])
     stock_ports = list(DEFAULT_STOCK_PORTS) if port_base == 0 else list(range(port_base, port_base + 5))
     require_trace = not allow_no_trace
 
-    if action == "--dry-run":
+    if action in ("--dry-run", "--precheck"):
         entries = validate_manifest(manifest, require_trace=require_trace)
         excluded = get_hyperv_excluded_ranges()
         busy = check_ports_free(stock_ports, excluded=excluded)
@@ -796,8 +837,28 @@ def main(argv: list[str]) -> int:
         )
         trace_env = build_trace_env(manifest, force_trace=force_trace)
         _print_summary(manifest, entries, stock_ports, busy, patch_port, trace_env)
+
+        report_errors: list[str] = []
+        if action == "--precheck":
+            for label, rpath in (("matrix", matrix_report), ("catalog", catalog_report)):
+                if rpath is None:
+                    continue
+                try:
+                    data = validate_json_report(rpath, label)
+                    print(
+                        f"  {label}_report       : PASS "
+                        f"(passed={data.get('passed', '?')}, failed={data.get('failed')}, "
+                        f"skipped={data.get('skipped', '?')}) ({rpath})"
+                    )
+                except RuntimeError as exc:
+                    report_errors.append(str(exc))
+                    print(f"  {label}_report       : FAIL ({exc})")
+
         if busy:
             print(f"FAIL: busy/excluded stock ports: {busy}")
+            return 1
+        if report_errors:
+            print("FAIL: precheck report validation failed")
             return 1
         print("PASS")
         return 0

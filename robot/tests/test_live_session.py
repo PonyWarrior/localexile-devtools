@@ -5,10 +5,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 
 ROBOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROBOT_DIR) not in sys.path:
@@ -336,6 +338,104 @@ class LiveSessionTests(unittest.TestCase):
         self.assertTrue(s.sha_match)
         self.assertIn("lock_take:dry-owner", s.actions)
         self.assertIn("server_stop:25700", s.actions)
+
+
+class AudioAndAnimationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _write_wav(self, path: Path, samples: list[int], sampwidth: int = 2) -> None:
+        with wave.open(str(path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(sampwidth)
+            wf.setframerate(8000)
+            if sampwidth == 2:
+                wf.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+            elif sampwidth == 1:
+                wf.writeframes(bytes(samples))
+            else:
+                raise ValueError(f"Unsupported width in test: {sampwidth}")
+
+    def test_assert_audio_fired_matches_log_after_offset(self) -> None:
+        log = self.dir / "trace.log"
+        prefix = "12:00:00 INFO fmod old event before action\n"
+        log.write_text(prefix, encoding="utf-8")
+        offset = len(prefix.encode("utf-8"))
+
+        # Before new audio line is written, offset skips old line -> must fail.
+        with self.assertRaises(AssertionError):
+            ls.assert_audio_fired(log, since_offset=offset, timeout_ms=0)
+
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write("12:00:01 INFO event:/SFX/PassiveAllocated\n")
+
+        res = ls.assert_audio_fired(
+            log,
+            since_offset=offset,
+            patterns=[r"event:/SFX/PassiveAllocated"],
+            timeout_ms=0,
+        )
+        self.assertTrue(res["matched"])
+        self.assertEqual(res["source"], "log")
+        self.assertIn("PassiveAllocated", res["line"])
+
+    def test_assert_audio_fired_wav_peak_threshold(self) -> None:
+        quiet = self.dir / "quiet.wav"
+        loud = self.dir / "loud.wav"
+        self._write_wav(quiet, [0, 10, -10, 0])
+        self._write_wav(loud, [0, 16384, -8000, 0])
+
+        with self.assertRaises(AssertionError):
+            ls.assert_audio_fired(log_path=None, since_offset=0, wav_path=quiet, min_peak=0.05)
+
+        res = ls.assert_audio_fired(log_path=None, since_offset=0, wav_path=loud, min_peak=0.1)
+        self.assertTrue(res["matched"])
+        self.assertEqual(res["source"], "wav")
+        self.assertGreaterEqual(res["peak"], 0.49)
+
+    def test_assert_animation_frames_detects_transient_pulse(self) -> None:
+        # Start and end frames are identical (0,0,0,0), middle frame flashes (10,10,10,10).
+        frames = [
+            bytes([0, 0, 0, 0]),
+            bytes([0, 0, 0, 0]),
+            bytes([10, 10, 10, 10]),
+            bytes([0, 0, 0, 0]),
+            bytes([0, 0, 0, 0]),
+        ]
+        idx = {"i": 0}
+
+        def capture(_rect):
+            frame = frames[idx["i"]]
+            idx["i"] += 1
+            return frame
+
+        sleeps: list[float] = []
+        res = ls.assert_animation_frames(
+            capture,
+            rect=(0, 0, 2, 2),
+            duration_ms=400,
+            samples=5,
+            min_frame_delta=2.0,
+            sleep_fn=sleeps.append,
+        )
+        self.assertEqual(res["samples"], 5)
+        self.assertEqual(res["max_delta"], 10.0)
+        self.assertEqual(len(sleeps), 4)
+
+    def test_assert_animation_frames_fails_on_static_frames(self) -> None:
+        with self.assertRaisesRegex(AssertionError, "No transient animation detected"):
+            ls.assert_animation_frames(
+                lambda _rect: bytes([5, 5, 5, 5]),
+                rect=(0, 0, 2, 2),
+                duration_ms=100,
+                samples=3,
+                min_frame_delta=1.0,
+                sleep_fn=lambda _s: None,
+            )
 
 
 if __name__ == "__main__":

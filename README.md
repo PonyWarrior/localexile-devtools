@@ -110,11 +110,13 @@ Use `PRESETS` (`ui`, `combat`, `ring`) from Python scenarios; override the encod
 Python context manager for custom live robot scripts. Handles Hyper-V-safe port allocation, user-client
 protection (`LOCALEXILE_CLIENT_ROOT`), client lock acquire/release, SHA-256 file & DB backups with
 guaranteed restore on exit, temporary `gm-commands` staging (`LOCALEXILE_SERVER_ROOT`), and Extreme
-Trace environment wiring.
+Trace environment wiring. Also exports `assert_audio_fired` (log pattern match after a byte offset or
+PCM WAV peak amplitude check) and `assert_animation_frames` (consecutive frame-delta check for
+transient animations).
 
 ```python
 from pathlib import Path
-from robot.live_session import LiveSession
+from robot.live_session import LiveSession, assert_animation_frames, assert_audio_fired
 
 with LiveSession(
     owner="my-check",
@@ -122,7 +124,18 @@ with LiveSession(
     client_dir=Path("<agent-client-copy>"),
 ) as sess:
     # sess.port_base, sess.env, sess.verify_logs(...)
-    ...
+    assert_audio_fired(log_path=sess.gateway_log, since_offset=0, timeout_ms=500)
+    assert_animation_frames(capture_fn, rect=(0, 0, 128, 128), duration_ms=500, samples=5)
+```
+
+### Matrix runner (`robot/matrix_runner.py`)
+
+Runs a declarative `State x Modifier x Mode x Input` matrix (explicit `cells` or Cartesian axes), records
+per-cell status (`PASS` / `FAIL` / `SKIP`), duration, and gateway log deltas (`CRIT`/`ERROR`/`Unhandled`/`VEH`),
+and emits `matrix_report.json` + `matrix_report.md`.
+
+```powershell
+python robot/matrix_runner.py --spec matrix.json --out out_dir --gateway-log logs/live-gateway.log --execute my_mod:run_cell
 ```
 
 ### Robot Bridge client (`robot/robot_bridge_client.py`)
@@ -166,6 +179,9 @@ native shims. Set `LOCALEXILE_CLIENT_ROOT` (or `client_dir` in the manifest) to 
 ```powershell
 # Validate manifest, hashes, and Extreme Trace markers without launching
 python checks/hand/verify-hand.py checks/hand/manifests/example.json --dry-run
+
+# Pre-hand-check gate: validate manifest + optional matrix and catalog JSON reports
+python checks/hand/verify-hand.py checks/hand/manifests/example.json --precheck --matrix-report out_dir/matrix_report.json --catalog-report out_dir/catalog_report.json
 
 # Stage files, start the server stack, and launch the client (--trace forces trace env on)
 python checks/hand/verify-hand.py checks/hand/manifests/example.json --start --trace
@@ -348,7 +364,7 @@ These checks run without starting a game. Enter your Core path when prompted.
 | Simulate the ClientExtender control interface | `python robot/test_lece.py` |
 | Check Core client-control compatibility with LECE 1.6.0 hooks | `node robot/test_client_control.cjs (Read-Host "Core checkout")` |
 | Test crash dialog detection using temporary Windows dialogs | `python robot/selftest_exception.py` |
-| Test LiveSession, Robot Bridge client, and trace_slice offline | `python -m unittest discover -s robot/tests -p "test_*.py" -v` |
+| Test LiveSession, MatrixRunner, Robot Bridge client, and trace_slice offline | `python -m unittest discover -s robot/tests -p "test_*.py" -v` |
 | Test review preflight checks offline | `python -m unittest discover -s checks/reviews -p "test_*.py" -v` |
 | Test hardening diff scanner self-check | `python checks/hardening_warn.py --self-test` |
 | Test declarative hand-check runner offline | `python -m unittest discover -s checks/hand -p "test_*.py" -v` |

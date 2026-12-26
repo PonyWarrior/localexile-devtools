@@ -15,9 +15,12 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import tempfile
-from typing import Callable, Sequence
+import time
+from typing import Any, Callable, Sequence
+import wave
 
 ROBOT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = ROBOT_DIR.parent
@@ -526,3 +529,182 @@ class LiveSession:
     ) -> dict[str, int]:
         """Convenience wrapper around module-level scan_gateway_log."""
         return scan_gateway_log(log_path or self.gateway_log, ignore_patterns)
+
+
+DEFAULT_AUDIO_PATTERNS: tuple[str, ...] = (
+    r"\b(?:audio|sound|fmod|sfx|playsound|play_sound)\b",
+    r"event:/",
+)
+
+
+def _wav_peak_amplitude(wav_path: Path) -> float:
+    """Return normalized peak amplitude in [0.0, 1.0] for an uncompressed PCM WAV file."""
+    with wave.open(str(wav_path), "rb") as wf:
+        sampwidth = wf.getsampwidth()
+        nframes = wf.getnframes()
+        if nframes == 0:
+            return 0.0
+        raw = wf.readframes(nframes)
+
+    if sampwidth == 1:
+        # 8-bit PCM WAV is unsigned [0, 255], centered at 128.
+        peak = max(abs(b - 128) for b in raw) / 128.0
+    elif sampwidth == 2:
+        count = len(raw) // 2
+        if count == 0:
+            return 0.0
+        samples = struct.unpack(f"<{count}h", raw[: count * 2])
+        peak = max(abs(s) for s in samples) / 32768.0
+    elif sampwidth == 3:
+        peak_int = 0
+        for i in range(0, len(raw) - 2, 3):
+            val = raw[i] | (raw[i + 1] << 8) | (raw[i + 2] << 16)
+            if val & 0x800000:
+                val -= 0x1000000
+            if abs(val) > peak_int:
+                peak_int = abs(val)
+        peak = peak_int / 8388608.0
+    elif sampwidth == 4:
+        count = len(raw) // 4
+        if count == 0:
+            return 0.0
+        samples = struct.unpack(f"<{count}i", raw[: count * 4])
+        peak = max(abs(s) for s in samples) / 2147483648.0
+    else:
+        raise ValueError(f"Unsupported WAV sample width: {sampwidth} bytes")
+    return float(peak)
+
+
+def assert_audio_fired(
+    log_path: str | Path | None = None,
+    since_offset: int = 0,
+    patterns: Sequence[str | re.Pattern[str]] = DEFAULT_AUDIO_PATTERNS,
+    timeout_ms: int = 0,
+    wav_path: str | Path | None = None,
+    min_peak: float = 0.01,
+    *,
+    poll_ms: int = 50,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Assert an audio event appeared in log_path (after since_offset) OR wav_path exceeds min_peak."""
+    if log_path is None and wav_path is None:
+        raise ValueError("assert_audio_fired requires log_path or wav_path")
+    if since_offset < 0:
+        raise ValueError("since_offset must be non-negative")
+
+    compiled = [
+        p if isinstance(p, re.Pattern) else re.compile(p, re.IGNORECASE)
+        for p in patterns
+    ]
+    log_file = Path(log_path) if log_path is not None else None
+    wav_file = Path(wav_path) if wav_path is not None else None
+
+    deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
+    last_peak: float | None = None
+
+    while True:
+        if log_file is not None and log_file.is_file():
+            with log_file.open("rb") as fh:
+                fh.seek(since_offset)
+                chunk = fh.read()
+            text = chunk.decode("utf-8", errors="replace")
+            for line in text.splitlines():
+                for rx in compiled:
+                    if rx.search(line):
+                        return {
+                            "matched": True,
+                            "source": "log",
+                            "pattern": rx.pattern,
+                            "line": line,
+                            "offset": since_offset + len(chunk),
+                            "peak": last_peak,
+                        }
+
+        if wav_file is not None and wav_file.is_file():
+            peak = _wav_peak_amplitude(wav_file)
+            last_peak = peak
+            if peak >= min_peak:
+                return {
+                    "matched": True,
+                    "source": "wav",
+                    "pattern": None,
+                    "line": None,
+                    "offset": since_offset,
+                    "peak": peak,
+                }
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        sleep_fn(min(max(poll_ms, 1) / 1000.0, remaining))
+
+    parts = []
+    if log_file is not None:
+        pats = ", ".join(rx.pattern for rx in compiled)
+        parts.append(f"log={log_file} (offset={since_offset}, patterns=[{pats}])")
+    if wav_file is not None:
+        parts.append(f"wav={wav_file} (peak={last_peak}, min_peak={min_peak})")
+    raise AssertionError(
+        f"Audio event not detected within {timeout_ms}ms: " + "; ".join(parts)
+    )
+
+
+def _frame_to_bytes(frame: Any) -> bytes | Sequence[float]:
+    if isinstance(frame, (bytes, bytearray, memoryview)):
+        return bytes(frame)
+    if hasattr(frame, "convert") and hasattr(frame, "tobytes"):
+        return frame.convert("RGB").tobytes()
+    if hasattr(frame, "tobytes"):
+        return frame.tobytes()
+    return frame
+
+
+def _frame_delta(frame_a: Any, frame_b: Any) -> float:
+    a = _frame_to_bytes(frame_a)
+    b = _frame_to_bytes(frame_b)
+    if len(a) != len(b):
+        raise ValueError(f"Frame size mismatch: {len(a)} != {len(b)}")
+    if not a:
+        return 0.0
+    if isinstance(a, bytes) and isinstance(b, bytes):
+        return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+    return sum(abs(float(x) - float(y)) for x, y in zip(a, b)) / len(a)
+
+
+def assert_animation_frames(
+    capture_fn: Callable[[Any], Any],
+    rect: Any,
+    duration_ms: int = 500,
+    samples: int = 5,
+    min_frame_delta: float = 2.0,
+    *,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Capture `samples` frames across `duration_ms` and assert consecutive motion > min_frame_delta."""
+    if samples < 2:
+        raise ValueError("samples must be >= 2")
+    if duration_ms < 0:
+        raise ValueError("duration_ms must be non-negative")
+
+    interval_s = (duration_ms / 1000.0) / (samples - 1) if samples > 1 else 0.0
+    frames: list[Any] = []
+    for idx in range(samples):
+        if idx > 0 and interval_s > 0:
+            sleep_fn(interval_s)
+        frames.append(capture_fn(rect))
+
+    deltas = [
+        _frame_delta(frames[i], frames[i + 1]) for i in range(len(frames) - 1)
+    ]
+    max_delta = max(deltas) if deltas else 0.0
+    if max_delta <= min_frame_delta:
+        raise AssertionError(
+            f"No transient animation detected: max_delta={max_delta:.3f} <= "
+            f"min_frame_delta={min_frame_delta:.3f} (deltas={[round(d, 3) for d in deltas]})"
+        )
+    return {
+        "samples": len(frames),
+        "deltas": deltas,
+        "max_delta": max_delta,
+        "min_frame_delta": min_frame_delta,
+    }
