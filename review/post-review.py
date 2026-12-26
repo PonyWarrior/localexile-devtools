@@ -52,14 +52,22 @@ def main() -> int:
     ap.add_argument("--event", choices=["APPROVE", "REQUEST_CHANGES", "COMMENT"])
     ap.add_argument("--commit-id")
     ap.add_argument("--review-id", type=int, help="Update an existing review body instead of creating a new review")
+    ap.add_argument("--comment", action="store_true", help="Post an issue/PR comment instead of a review")
     ap.add_argument("--allow-item-hashes", action="store_true", help="Allow 'Item #N' style references that GitHub auto-links")
     args = ap.parse_args()
+
+    if args.comment and (args.review_id or args.event or args.commit_id):
+        ap.error("--comment cannot be combined with --review-id, --event, or --commit-id")
 
     body = Path(args.body_file).read_text(encoding="utf-8")
     validate_body(body, allow_item_hashes=args.allow_item_hashes)
     token = subprocess.check_output(["gh", "auth", "token"], text=True).strip()
 
-    if args.review_id:
+    if args.comment:
+        url = f"https://api.github.com/repos/{args.repo}/issues/{args.pr}/comments"
+        resp = gh_request("POST", url, token, {"body": body})
+        check = gh_request("GET", f"https://api.github.com/repos/{args.repo}/issues/comments/{resp['id']}", token)
+    elif args.review_id:
         url = f"https://api.github.com/repos/{args.repo}/pulls/{args.pr}/reviews/{args.review_id}"
         resp = gh_request("PUT", url, token, {"body": body})
         check = gh_request("GET", url, token)
@@ -79,8 +87,11 @@ def main() -> int:
     returned = check.get("body", "")
     validate_body(returned, allow_item_hashes=args.allow_item_hashes)
     if returned.replace("\r\n", "\n") != body.replace("\r\n", "\n"):
-        raise RuntimeError("Posted review body mismatch after read-back!")
-    print(f"OK {resp['html_url']} state={resp['state']} len={len(returned)}")
+        raise RuntimeError("Posted body mismatch after read-back!")
+    if args.comment:
+        print(f"OK {resp['html_url']} len={len(returned)}")
+    else:
+        print(f"OK {resp['html_url']} state={resp['state']} len={len(returned)}")
     return 0
 
 

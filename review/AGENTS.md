@@ -12,9 +12,14 @@ Reusable prompt templates live under `review/prompts/`:
 - [`_diff-review.md`](prompts/_diff-review.md) — independent diff review and Round 2+ delta pass.
 - [`_hardening-pass.md`](prompts/_hardening-pass.md) — claim-free hardening pass (H1–H11) and domain probes.
 
-Use [`post-review.py`](post-review.py) to post or update GitHub PR reviews from UTF-8 body files without
-BOM. It rejects replacement/control characters and accidental auto-links (for example `Item #1` instead of
-`item 1`), verifies the PR is open on the exact reviewed head SHA, and checks read-back parity.
+Use [`post-review.py`](post-review.py) to post or update GitHub PR reviews (or PR reply comments with
+`--comment`) from UTF-8 body files without BOM. It rejects replacement/control characters and accidental
+auto-links (for example `Item #1` instead of `item 1`), verifies the PR is open on the exact reviewed head SHA
+for reviews, and checks read-back parity.
+
+Run [`checks/hardening_warn.py`](../checks/hardening_warn.py) and
+[`checks/reviews/preflight.py`](../checks/reviews/preflight.py) before dispatching reviewers; answer every
+`WARN` hit in the review's `## Hardening` section.
 
 ## Before every push, repeat adversarial review until a full round finds nothing to fix
 
@@ -99,9 +104,24 @@ order and behaviour together. A clean textual merge can still apply the same bon
 | [Mods](https://github.com/LocalExile/LocalExile-Mods/blob/main/AGENTS.md) | Build and load against the advertised releases. Check manifest and dependencies. Enable, reload and disable during use, then re-enter with a second player. Check the stock state returns. |
 
 Use an isolated offline test client and disposable saves. Capture the build, setup, precise inputs and
-before/after observations. Test a cold relog for saved state. Before proposing a hand check, verify
-adversarial UI and lifecycle flows (cancel modals, repeated open/close, retry/error states) — never
-happy-path-only — and verify that any staged binaries or databases match the exact reviewed commit.
+before/after observations. Test a cold relog for saved state. For async, state-machine, rollback, or
+persistence PRs, run a **mandatory local scratch regression harness** covering boundary failures, rollback,
+and unload/concurrency before self-review.
+
+Before proposing a hand check, verify adversarial UI and lifecycle flows (cancel modals, repeated open/close,
+retry/error states) — never happy-path-only — and verify that staged binaries or databases match the exact
+reviewed commit. Hand checks run through [`checks/hand/verify-hand.py`](../checks/hand/verify-hand.py) require
+F9 ShadowPlay Extreme Trace (`trace_shadowplay.enabled = true` and verified binary markers in
+`LocalExile.ClientHost.dll`; `--allow-no-trace` is an explicit override only).
+
+Apply this **6-point Live & Visual Verification Checklist** to live/UI PRs:
+
+1. **Reverse lifecycles:** exercise add/enable/open *and* remove/disable/close/unload/cancel paths.
+2. **Secondary/aggregate UI panels:** inspect totals, tooltips, summaries, and character/party panels, not only the primary widget.
+3. **Stock-UX regression on mutated controls:** verify unmodified behavior on controls sharing the hook/layout.
+4. **Before/after inner-icon parity:** visually compare item/skill/node icons and overlays against baseline screenshots.
+5. **No log-only relog pass:** confirm persisted state on-screen after cold relog, not only from log lines.
+6. **Separate proof-layer rows:** report persisted, transmitted (wire/log), and displayed (screen) results on separate rows.
 
 Have someone repeat the player steps by hand. If required evidence is missing, hold the push. Keep any
 existing PR in draft until verification passes.
@@ -200,11 +220,17 @@ Save your last submitted SHA and evidence. Follow the PR's **Conversation**, **F
 through merge. Read review comments, bot warnings and maintainer commits, including edits made without a
 comment. Check the landed result even if the PR was approved.
 
-**Mandatory sequential retrospective gate:** whenever a maintainer review (or CI/hygiene check) catches real
-`Major`/`Minor` issues on a PR that already passed your own diff review and hardening pass, run the
-retrospective **first** and update the prompt templates (`review/prompts/_implementation.md`, `_diff-review.md`,
-`_hardening-pass.md`) **before** dispatching any fix pass. Never run the retrospective and fixes in parallel,
-or the fix pass will repeat the missed assumptions.
+**Two-tier sequential retrospective gate:** whenever a maintainer review (or CI/hygiene check) catches real
+defects on a PR that already passed your own diff review and hardening pass, run the retrospective **first**
+and update the prompt templates (`review/prompts/_implementation.md`, `_diff-review.md`, `_hardening-pass.md`)
+**before** dispatching any fix pass. Never run the retrospective and fixes in parallel, or the fix pass will
+repeat the missed assumptions.
+
+- **Standard retrospective:** single Minor or isolated doc/hygiene gap — fold the lesson into the checklist/prompt
+  and add a focused regression check.
+- **Emergency retrospective:** triggered by `>=1` Major, `>=2` Medium/Minor, or a repeat `CHANGES_REQUESTED`
+  round — halt fixing, document the root cause and missed guard, tighten automated checks (`preflight.py`,
+  `hardening_warn.py`, or harness assertions) plus all three prompt templates, then resume fixing.
 
 **Lightweight self-review feedback loop:** whenever your own Round 1/2 diff review or hardening pass catches
 a *new*, generalizable `Major`/`Minor` defect pattern not yet covered by `_implementation.md`, fold a single

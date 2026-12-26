@@ -1,0 +1,29 @@
+{
+  "name": "example-hand-check",
+  "client_dir": "C:/Games/LocalExileClient",
+  "server_worktree": "path/to/core-worktree",
+  "port_base": 0,
+  "patch_port_auto": true,
+  "state_dir": "checks/hand/.state/example-hand-check",
+  "lock_owner": "user-example-hand-check",
+  "trace_shadowplay": {
+    "enabled": true,
+    "ring_sec": 30,
+    "dump_vk": "0x78"
+  },
+  "client_files": [
+    {
+      "src": "path/to/overlay/version.dll",
+      "dst": "version.dll",
+      "kind": "file"
+    }
+  ],
+  "server_files": [
+    {
+      "src": "path/to/test/client.db",
+      "dst": "data/client.db",
+      "kind": "file"
+    }
+  ],
+  "server_mods": []
+}

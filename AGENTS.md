@@ -55,7 +55,8 @@ Quick links: [PR review guide](review/AGENTS.md) | [Implementation prompt](revie
     (`netsh interface ipv4 show excludedportrange protocol=tcp`); use `live.ps1 -PortBase 0` and override only the
     blocked port(s) instead of shifting the whole stack.
   - Write GitHub PR/review bodies as UTF-8 **without BOM** (Python or `[IO.File]::WriteAllText`, never PowerShell 5
-    `Set-Content -Encoding utf8`) and post via `review/post-review.py` rather than inlining backticks in a shell.
+    `Set-Content -Encoding utf8`) and post reviews or reply comments via `review/post-review.py` (`--comment` for
+    PR replies) rather than inlining backticks in a shell.
 - **Saves before stopping.** Saves write only on area change, logout/disconnect, or clean Gateway exit.
   `live.ps1 -Stop` force-kills the Gateway — always `/goto 1_1_town` or exit to character select before stopping.
 
@@ -63,18 +64,34 @@ Quick links: [PR review guide](review/AGENTS.md) | [Implementation prompt](revie
 
 See [`review/AGENTS.md`](review/AGENTS.md) for the full self-review, PR-review, and post-review learning process.
 
-- **Two-pass independent adversarial review before every push:** Run two fresh, read-only reviewers on the exact
-  HEAD — a **Diff Review** ([`_diff-review.md`](review/prompts/_diff-review.md)) and a **claim-free Hardening Pass
-  (H1–H11)** ([`_hardening-pass.md`](review/prompts/_hardening-pass.md)). Fix every valid issue and loop until a
-  clean round finds `0` actionable issues (Round 2+ scopes to prior fixes + newly touched lines and callers).
-- **Learn from maintainer reviews first:** Whenever an upstream maintainer review or CI check catches real
-  `Major`/`Minor` defects that passed your own review, run a retrospective and update the review prompts *before*
-  starting the fix pass so the same assumptions are not repeated.
+- **Two-pass independent adversarial review before every push:** Run preflight checks (`checks/reviews/preflight.py`
+  and `checks/hardening_warn.py`), then two fresh, read-only reviewers on the exact HEAD — a **Diff Review**
+  ([`_diff-review.md`](review/prompts/_diff-review.md)) and a **claim-free Hardening Pass (H1–H11)**
+  ([`_hardening-pass.md`](review/prompts/_hardening-pass.md)). Fix every valid issue and loop until a clean round
+  finds `0` actionable issues (Round 2+ scopes to prior fixes + newly touched lines and callers).
+- **Mandatory local scratch regression harness:** For async, state-machine, rollback, or persistence PRs, run a
+  local scratch harness covering failure injection, rollback, and concurrency/unload boundaries before self-review.
+- **Two-tier retrospective after maintainer feedback:** Run a **Standard** retrospective for minor findings; run an
+  **Emergency** retrospective (root cause + prompt/tooling guard updates *before* fixing) when a review or CI check
+  reports `>=1` Major, `>=2` Medium/Minor, or a repeat `CHANGES_REQUESTED` round.
 - **Release & clean-checkout verification:** Run Release builds/tests (`-nodeReuse:false`), mark game-data tests
   with the repo's game-files-only attribute (CI has no game data), verify in a clean detached worktree when
   relevant, and mutation-check tests by confirming they fail without the fix.
-- **Complete automated checks before human hand checks.** Verify edge cases (cancel, retry, relog, sibling paths)
-  automatically first, then wait for a human to run and confirm the hand check before opening a PR.
+- **Complete automated checks before human hand checks:** Verify edge cases automatically first, stage hand checks
+  via `checks/hand/verify-hand.py` (which enforces F9 ShadowPlay Extreme Trace binary markers by default), and
+  apply the 6-point Live & Visual Verification Checklist in [`review/AGENTS.md`](review/AGENTS.md) before opening a PR.
+- **Combined-Surface & Matrix Verification:**
+  - **Combined-surface live run:** Any feature sharing a host surface (passive/atlas tree, HUD, panel, overlay)
+    must pass one live run with all coexisting features physically active simultaneously (never siloed-only runs).
+  - **State × Modifier × Mode × Input matrix:** Use `robot/matrix_runner.py` instead of linear happy-path scripts;
+    every escaped bug adds a matrix cell.
+  - **Exhaustive catalog sweep:** Sweep 100% of catalog/DAT/PSG entries offline before live testing (never rely on
+    one sample node).
+  - **Stock-parity + audio/animation assertions:** When mirroring a stock PoE mechanic, compare side-by-side against
+    stock behavior and assert sound (`assert_audio_fired`) + transient animation (`assert_animation_frames`) via
+    `robot/live_session.py`.
+  - **Pre-hand-check gate:** Run `python checks/hand/verify-hand.py <manifest> --precheck` (F9 markers, DLL SHA,
+    plus `--matrix-report` / `--catalog-report` when provided) before asking the human to run a hand check.
 - **Honest PR evidence:** Back every PR claim with exact-HEAD test/live evidence, state any remaining unknowns
   honestly, and do not list items as `untested` unless genuinely unreachable in-game.
 
