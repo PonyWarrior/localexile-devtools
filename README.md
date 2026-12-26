@@ -176,19 +176,21 @@ numbers. Read each `ALERT` to decide which branch needs another test or rebase.
 Read [contributor practices](AGENTS.md) for issue claims, testing and handoff.
 Give the [review guide](review/AGENTS.md) and its reusable prompt templates in `review/prompts/`
 (`_implementation.md`, `_design-challenge.md`, `_diff-review.md`, `_hardening-pass.md`) to your agent or
-follow them yourself. Use [post-review.py](review/post-review.py) to post UTF-8 no-BOM reviews with
-read-back verification. Fix every valid finding and repeat both adversarial passes on the full diff until a
-fresh round finds zero actionable issues and all required checks pass. Only then push. After maintainer
-feedback, run the sequential retrospective gate to update the prompts and add regression checks before
-fixing.
+follow them yourself. Use [post-review.py](review/post-review.py) to post UTF-8 no-BOM reviews (or PR reply comments with
+`--comment`) with read-back verification. Run [preflight.py](checks/reviews/preflight.py) and
+[hardening_warn.py](checks/hardening_warn.py) before dispatching reviewers. Fix every valid finding and repeat
+both adversarial passes on the full diff until a fresh round finds zero actionable issues and all required
+checks pass. Only then push. After maintainer feedback, run the two-tier sequential retrospective gate
+(Standard vs Emergency) to update prompts and checks before fixing.
 
 ## Productivity tools
 
 - [CoreHarnessKit](checks/core-harness/README.md) — reusable .NET adversarial test kit (`FaultingWorldOutput`, `CoopAreaFixture`, `SaveLockProbe`, `HarnessRunner`) with self-tests.
 - [LiveSession](robot/live_session.py) — context manager for live robot runs with safe port allocation, user-client guard (`LOCALEXILE_CLIENT_ROOT`), lock management, SHA-256 backups, and `gm-commands` staging.
 - [robot_bridge_client.py](robot/robot_bridge_client.py) — Python client for the optional LECE native-shim bridge.
-- [preflight.py](checks/reviews/preflight.py) — pre-push / review preflight checks.
-- [verify-hand.py](checks/hand/verify-hand.py) — declarative hand-check runner driven by JSON manifests (see [example.json](checks/hand/manifests/example.json)).
+- [preflight.py](checks/reviews/preflight.py) — pre-push / review preflight checks (incl. `DRAFT-LAYER-MISMATCH`).
+- [hardening_warn.py](checks/hardening_warn.py) — heuristic H1–H11 scanner for added diff lines (incl. `ExecutionContext.SuppressFlow()` guard check).
+- [verify-hand.py](checks/hand/verify-hand.py) — declarative hand-check runner driven by JSON manifests with mandatory F9 ShadowPlay Extreme Trace marker checks (see [example.json](checks/hand/manifests/example.json)).
 - [verify_symbols.py](re/verify_symbols.py) + [poe_3293d_symbols.json](re/poe_3293d_symbols.json) — PE symbol ledger and verifier for 3.29.3d.
 - [trace_slice.py](robot/trace_slice.py) — Extreme Trace Phase 1 CLI aligning client NDJSON traces, gateway logs, and WGC QPC frame timestamps (opt-in via `ROBOT_TRACE`).
 - LECE native-shim companions (`LECE_TRACE` / `LECE_ROBOT_PORT`) are configured in the optional LocalExile-ClientExtender shim.

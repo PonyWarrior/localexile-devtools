@@ -55,6 +55,9 @@ REQUIRED_DRAFT_HEADINGS = (
 )
 
 PROJECT_COUNT_RE = re.compile(r"\b(\d+)\s+projects?\b", re.IGNORECASE)
+LAYER_INLINE_RE = re.compile(r"\blayer\s*:\s*module\b(?!\s*\+|\s*/)", re.IGNORECASE)
+LAYER_FRAMEWORK_RE = re.compile(r"\b(?:framework|src/)\b", re.IGNORECASE)
+LAYER_MODULE_RE = re.compile(r"\bmodule\b", re.IGNORECASE)
 HEX_SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b", re.IGNORECASE)
 PRIOR_LABEL_RE = re.compile(r"\b(?:base|prior|previous|prev|superseded|before|old|original|from)\b", re.IGNORECASE)
 
@@ -259,6 +262,7 @@ def check_draft(
     branch_shas: set[str],
     repo_kind: str | None,
     repo: Path,
+    changed_files: Iterable[str] = (),
 ) -> list[dict]:
     findings: list[dict] = []
     name = str(draft_path)
@@ -323,6 +327,38 @@ def check_draft(
                     name, line_no, "warning", "DRAFT-STALE-SHA",
                     f"stale branch SHA '{m.group(1)}' does not match head {head_sha[:10]}",
                 ))
+
+    # Layer mismatch check: Module-only layer when src/ files are touched.
+    src_files = sorted(
+        p.replace("\\", "/") for p in changed_files if p.replace("\\", "/").startswith("src/")
+    )
+    if src_files:
+        sample = ", ".join(src_files[:3]) + (f", +{len(src_files) - 3} more" if len(src_files) > 3 else "")
+        in_layer_section = False
+        flagged_lines: set[int] = set()
+        for line_no, line in enumerate(lines, 1):
+            if line_no in fenced:
+                continue
+            hm = re.match(r"^##\s+(.+?)\s*#*$", line.strip())
+            if hm:
+                in_layer_section = hm.group(1).strip().lower() == "layer"
+                continue
+            mline = masked_lines[line_no - 1]
+            if in_layer_section and mline.strip():
+                if LAYER_MODULE_RE.search(mline) and not LAYER_FRAMEWORK_RE.search(mline):
+                    flagged_lines.add(line_no)
+                    findings.append(finding(
+                        name, line_no, "error", "DRAFT-LAYER-MISMATCH",
+                        f"draft declares Module-only layer but diff touches src/ file(s) ({sample}); "
+                        "use 'Framework + Module'",
+                    ))
+            elif line_no not in flagged_lines and LAYER_INLINE_RE.search(mline):
+                if not LAYER_FRAMEWORK_RE.search(mline):
+                    findings.append(finding(
+                        name, line_no, "error", "DRAFT-LAYER-MISMATCH",
+                        f"draft declares 'Layer: Module' but diff touches src/ file(s) ({sample}); "
+                        "use 'Framework + Module'",
+                    ))
 
     # Project count check for core.
     if repo_kind == "core":
@@ -520,7 +556,11 @@ def run_preflight(
         findings.extend(check_core_tests(repo, base_sha, head_sha))
     findings.extend(check_line_lengths(added_by_file, read_file))
     if draft is not None:
-        findings.extend(check_draft(draft, base_sha, head_sha, branch_shas, repo_kind, repo))
+        changed_out = run_git(repo, ["diff", "--name-only", "--no-renames", f"{base_sha}..{head_sha}"]).stdout
+        changed_files = [p.strip() for p in changed_out.splitlines() if p.strip()]
+        findings.extend(check_draft(
+            draft, base_sha, head_sha, branch_shas, repo_kind, repo, changed_files=changed_files
+        ))
     findings.extend(check_cs_smells(added_by_file, read_file))
     return findings
 

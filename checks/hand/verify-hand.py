@@ -32,6 +32,14 @@ DEFAULT_SERVER_DB_PREFIXES = ("characters.db", "client.db")
 DEFAULT_LOCK = ROOT / "robot/client-lock.ps1"
 PS = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass"]
 
+# Real markers emitted by extreme_trace.cpp (Phase 1 MVP + crash-safe ShadowPlay auto-dump).
+TRACE_REQUIRED_MARKERS: tuple[bytes, ...] = (
+    b"LECE_TRACE_RING_SEC",
+    b"LECE_TRACE_DUMP_VK",
+    b"ShadowPlay",
+    b"lece_trace_crash_",
+)
+
 _EXCLUDED_RANGE_RE = re.compile(r"^\s*(\d+)\s+(\d+)(?:\s+\*)?\s*$", re.MULTILINE)
 
 
@@ -276,18 +284,32 @@ def build_launch_env(
     return env
 
 
+def find_missing_trace_markers(dll_path: Path) -> list[bytes]:
+    """Return required Extreme Trace / ShadowPlay markers absent from dll_path."""
+    data = dll_path.read_bytes()
+    return [m for m in TRACE_REQUIRED_MARKERS if m not in data]
+
+
 def validate_manifest(
     manifest: dict,
     base_dir: Path = ROOT,
     require_client: bool = True,
+    require_trace: bool = True,
 ) -> list[dict]:
-    """Validate source paths and any pinned expected_sha256 values.
+    """Validate source paths, any pinned expected_sha256 values, and F9 trace support.
 
     Computes live SHA-256 for every declared client_file/server_file entry.
     Only fails on hash mismatch when `expected_sha256` is explicitly pinned.
     """
     errors: list[str] = []
     entries: list[dict] = []
+
+    if require_trace:
+        trace_cfg = manifest.get("trace_shadowplay") or {}
+        if not bool(trace_cfg.get("enabled", False)):
+            errors.append(
+                "trace_shadowplay.enabled must be true (pass --allow-no-trace to override)"
+            )
 
     wt = resolve_path(manifest["server_worktree"], base_dir)
     if not wt.is_dir():
@@ -315,6 +337,18 @@ def validate_manifest(
                 if not optional:
                     errors.append(f"Missing {kind} src ({dst_rel}): {src}")
                 continue
+            if (
+                require_trace
+                and kind == "client_files"
+                and src.is_file()
+                and Path(dst_rel).name.lower() == "localexile.clienthost.dll"
+            ):
+                missing = find_missing_trace_markers(src)
+                if missing:
+                    names = ", ".join(m.decode("ascii") for m in missing)
+                    errors.append(
+                        f"Missing F9 ShadowPlay Extreme Trace markers in {dst_rel} ({src}): {names}"
+                    )
             digest = sha256_path(src)
             if pinned and digest.lower() != str(pinned).lower():
                 errors.append(
@@ -718,12 +752,15 @@ def _print_summary(
             print(f"    [mod] Mods/Binaries/{mod['name']} -> {resolve_path(mod['src'])}")
 
 
-def _parse_args(argv: list[str]) -> tuple[Path, str, bool]:
+def _parse_args(argv: list[str]) -> tuple[Path, str, bool, bool]:
     if not argv:
-        raise SystemExit("Usage: verify-hand.py <manifest.json> [--start | --stop | --dry-run] [--trace]")
+        raise SystemExit(
+            "Usage: verify-hand.py <manifest.json> [--start | --stop | --dry-run] [--trace] [--allow-no-trace]"
+        )
     manifest_path = Path(argv[0])
     action: str | None = None
     force_trace = False
+    allow_no_trace = False
     for arg in argv[1:]:
         if arg in ("--start", "--stop", "--dry-run"):
             if action is not None and action != arg:
@@ -731,22 +768,25 @@ def _parse_args(argv: list[str]) -> tuple[Path, str, bool]:
             action = arg
         elif arg == "--trace":
             force_trace = True
+        elif arg == "--allow-no-trace":
+            allow_no_trace = True
         else:
             raise SystemExit(f"Unknown argument: {arg}")
     if action is None:
         raise SystemExit("Specify one of --dry-run, --start, or --stop")
-    return manifest_path, action, force_trace
+    return manifest_path, action, force_trace, allow_no_trace
 
 
 def main(argv: list[str]) -> int:
-    manifest_path, action, force_trace = _parse_args(argv)
+    manifest_path, action, force_trace, allow_no_trace = _parse_args(argv)
     manifest = load_manifest(manifest_path)
     state_dir = resolve_path(manifest["state_dir"])
     port_base = int(manifest["port_base"])
     stock_ports = list(DEFAULT_STOCK_PORTS) if port_base == 0 else list(range(port_base, port_base + 5))
+    require_trace = not allow_no_trace
 
     if action == "--dry-run":
-        entries = validate_manifest(manifest)
+        entries = validate_manifest(manifest, require_trace=require_trace)
         excluded = get_hyperv_excluded_ranges()
         busy = check_ports_free(stock_ports, excluded=excluded)
         patch_port = (
@@ -777,7 +817,7 @@ def main(argv: list[str]) -> int:
     if state_dir.exists() or (DEFAULT_LOCK.is_file() and holder.parent.exists()):
         raise RuntimeError("Finish the previous hand check with --stop first.")
 
-    validate_manifest(manifest)
+    validate_manifest(manifest, require_trace=require_trace)
     excluded = get_hyperv_excluded_ranges()
     busy = check_ports_free(stock_ports, excluded=excluded)
     if busy:

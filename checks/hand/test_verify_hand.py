@@ -36,7 +36,9 @@ class VerifyHandTests(unittest.TestCase):
         (wt / "data/client.db-wal").write_bytes(b"orig-wal")
 
         (src / "version.dll").write_bytes(b"new-version-dll")
-        (src / "shim.dll").write_bytes(b"new-shim-dll")
+        (src / "shim.dll").write_bytes(
+            b"new-shim-dll " + b" ".join(verify_hand.TRACE_REQUIRED_MARKERS)
+        )
         (src / "host_dir/host.dll").write_bytes(b"new-host-dll")
         (src / "new_client.db").write_bytes(b"new-client-db")
         (src / "overlay").mkdir()
@@ -185,6 +187,24 @@ class VerifyHandTests(unittest.TestCase):
         self.assertTrue(m["trace_shadowplay"]["enabled"])
         self.assertEqual(m["trace_shadowplay"]["ring_sec"], 30)
         self.assertEqual(m["trace_shadowplay"]["dump_vk"], "0x78")
+
+    def test_validate_manifest_requires_trace_config_and_markers(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base, _c, _w, _s, manifest = self._make_fixture(Path(td))
+            entries = verify_hand.validate_manifest(manifest, base_dir=base)
+            self.assertEqual(len(entries), 4)
+
+            shim_src = Path(manifest["client_files"][1]["src"])
+            shim_src.write_bytes(b"dummy-shim-without-trace")
+            with self.assertRaisesRegex(RuntimeError, "Missing F9 ShadowPlay Extreme Trace markers"):
+                verify_hand.validate_manifest(manifest, base_dir=base)
+            verify_hand.validate_manifest(manifest, base_dir=base, require_trace=False)
+
+            shim_src.write_bytes(b"ok " + b" ".join(verify_hand.TRACE_REQUIRED_MARKERS))
+            manifest["trace_shadowplay"] = {"enabled": False}
+            with self.assertRaisesRegex(RuntimeError, "trace_shadowplay.enabled must be true"):
+                verify_hand.validate_manifest(manifest, base_dir=base)
+            verify_hand.validate_manifest(manifest, base_dir=base, require_trace=False)
 
     def test_load_manifest_missing_required_field(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -270,6 +270,58 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(vol_lines, [3, 4])
             self.assertEqual(disc_lines, [9])
 
+    def test_draft_layer_mismatch_when_src_touched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, base = _init_repo(root)
+            (repo / "src" / "Sample.cs").write_text("class Sample { int y; }\n", encoding="utf-8", newline="\n")
+            head = _commit(repo, "feat: touch src")
+
+            # ## Layer: Module with src/ file -> error
+            bad_section = root / "bad_section.md"
+            bad_section.write_text(
+                _valid_draft(head, base).replace("Framework (src/)", "Module"),
+                encoding="utf-8",
+                newline="\n",
+            )
+            f1 = preflight.run_preflight(repo, base, head, draft=bad_section, repo_kind="core")
+            self.assertEqual([f["rule"] for f in f1 if f["rule"] == "DRAFT-LAYER-MISMATCH"], ["DRAFT-LAYER-MISMATCH"])
+            self.assertEqual(preflight.compute_exit_code(f1, warn_only=True), 1)
+
+            # Inline Layer: Module with src/ file -> error
+            bad_inline = root / "bad_inline.md"
+            bad_inline.write_text(
+                _valid_draft(head, base, extra="Layer: Module\n"),
+                encoding="utf-8",
+                newline="\n",
+            )
+            f2 = preflight.run_preflight(repo, base, head, draft=bad_inline, repo_kind="core")
+            self.assertEqual([f["rule"] for f in f2 if f["rule"] == "DRAFT-LAYER-MISMATCH"], ["DRAFT-LAYER-MISMATCH"])
+
+            # Framework + Module with src/ file -> clean
+            ok_both = root / "ok_both.md"
+            ok_both.write_text(
+                _valid_draft(head, base).replace("Framework (src/)", "Framework + Module"),
+                encoding="utf-8",
+                newline="\n",
+            )
+            f3 = preflight.run_preflight(repo, base, head, draft=ok_both, repo_kind="core")
+            self.assertFalse(any(f["rule"] == "DRAFT-LAYER-MISMATCH" for f in f3))
+
+            # Module-only diff with Layer: Module -> clean
+            repo2, base2 = _init_repo(Path(tempfile.mkdtemp(dir=tmp)))
+            (repo2 / "Modules" / "Core").mkdir(parents=True)
+            (repo2 / "Modules" / "Core" / "M.cs").write_text("class M {}\n", encoding="utf-8", newline="\n")
+            head2 = _commit(repo2, "feat: module only")
+            mod_draft = root / "mod_draft.md"
+            mod_draft.write_text(
+                _valid_draft(head2, base2).replace("Framework (src/)", "Module"),
+                encoding="utf-8",
+                newline="\n",
+            )
+            f4 = preflight.run_preflight(repo2, base2, head2, draft=mod_draft, repo_kind="core")
+            self.assertFalse(any(f["rule"] == "DRAFT-LAYER-MISMATCH" for f in f4))
+
     def test_warn_only_exit_code_and_text_format(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
