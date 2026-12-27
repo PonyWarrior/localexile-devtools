@@ -33,11 +33,15 @@ limit on rounds. A round that found a valid issue cannot become the final round 
    reviewers' prompts. On **Round 2+ (after fixes)**, scope both passes to verifying prior findings are
    closed and checking newly touched lines plus direct callers for regressions (restart full Round 1 only
    after a rebase altering touched files or a major design rewrite).
-3. **Investigate.** After both reports arrive, compare them with prior findings. Use section 4 to check
-   each claim. Count every valid issue, including minor defects, nits and missing required evidence.
-   Never downgrade real defects (unmodded hot-path allocations/regressions, hooks/callbacks inside locks or
-   `Saves.Atomically`, `ConditionalWeakTable` strong key-ref cycles, missing `IsFinite` guards) to
-   non-blocking notes or footnotes. If a finding is mistaken, record the evidence. An unanswered question
+3. **Investigate.** After both reports arrive, compare them with prior findings. Reconcile any disagreement
+   between the diff pass and hardening pass directly against `git show <HEAD>:<path>`, spot-check every
+   Blocking/Major finding's exact file path, symbol name, and quoted code line verbatim before publishing,
+   and carry forward a concise **Verified Invariants** list into Round 2+ passes so later rounds do not
+   re-flag verified guards or reverse prior guidance. Use section 4 to check each claim. Count every valid
+   issue, including minor defects, nits and missing required evidence. Never downgrade real defects
+   (unmodded hot-path allocations/regressions, hooks/callbacks inside locks or `Saves.Atomically`,
+   `ConditionalWeakTable` strong key-ref cycles, missing `IsFinite` guards) to non-blocking notes or
+   footnotes. If a finding is mistaken, record the evidence. An unanswered question
    stays open.
 4. **Fix and repeat.** Fix every valid issue, add regression coverage where applicable, commit locally
    and return to step 1. Restart after any change, including an amend, rebase or maintainer-requested fix.

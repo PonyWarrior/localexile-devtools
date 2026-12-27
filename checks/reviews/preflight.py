@@ -72,6 +72,10 @@ DISCONNECTED_DECL_RE = re.compile(
     r"[\w<>\[\],.?]+\s+Disconnected\s*\("
 )
 PUBLIC_VOLATILE_RE = re.compile(r"\bpublic\s+(?:(?:static|readonly|new)\s+)*volatile\b")
+TYPE_DECL_RE = re.compile(
+    r"^\s*(?:(?P<vis>public|private|protected|internal|file)\s+|(?:static|sealed|abstract|partial|readonly|ref|unsafe|new)\s+)*"
+    r"(?:class|struct|interface|record(?:\s+(?:class|struct))?)\s+[A-Za-z_]\w*"
+)
 
 # Replace string literals and line comments while keeping line structure and length predictable.
 _CS_NOISE_RE = re.compile(
@@ -481,6 +485,39 @@ def _extract_block_text(clean_lines: list[str], opener_idx: int, end_idx: int) -
     return result
 
 
+def public_type_lines(cleaned_lines: list[str]) -> set[int]:
+    """Return 1-based line numbers whose enclosing C# type chain is externally visible (public/protected)."""
+    visible: set[int] = set()
+    # Stack of (brace_depth_of_type_body, is_externally_visible)
+    type_stack: list[tuple[int, bool]] = []
+    pending_vis: bool | None = None
+    depth = 0
+    for idx, code in enumerate(cleaned_lines, 1):
+        m = TYPE_DECL_RE.match(code)
+        if m:
+            vis = m.group("vis")
+            parent_vis = type_stack[-1][1] if type_stack else True
+            # Top-level default visibility in C# is internal; nested default is private.
+            own_vis = vis in ("public", "protected")
+            pending_vis = parent_vis and own_vis
+        opens = code.count("{")
+        if type_stack and type_stack[-1][1]:
+            visible.add(idx)
+        for ch in code:
+            if ch == "{":
+                depth += 1
+                if pending_vis is not None:
+                    type_stack.append((depth, pending_vis))
+                    pending_vis = None
+            elif ch == "}":
+                while type_stack and type_stack[-1][0] == depth:
+                    type_stack.pop()
+                depth = max(0, depth - 1)
+        if pending_vis is not None and ";" in code and opens == 0:
+            pending_vis = None
+    return visible
+
+
 def check_cs_smells(
     added_by_file: dict[str, list[tuple[int, str]]],
     read_file,
@@ -490,13 +527,16 @@ def check_cs_smells(
         if not path.lower().endswith(".cs"):
             continue
         added_nos = {no for no, _ in lines}
+        full_lines = read_file(path)
+        cleaned_full = strip_cs_noise_multiline(full_lines) if full_lines else None
+        ext_visible_lines = public_type_lines(cleaned_full) if cleaned_full is not None else None
 
         # Line-level smells on added lines.
         for line_no, text in lines:
             code = strip_cs_noise(text)
             if not code.strip():
                 continue
-            if PUBLIC_VOLATILE_RE.search(code):
+            if PUBLIC_VOLATILE_RE.search(code) and (ext_visible_lines is None or line_no in ext_visible_lines):
                 findings.append(finding(
                     path, line_no, "error", "PUBLIC-VOLATILE",
                     "public volatile field breaks ECMA-335 ABI (modreq(IsVolatile)); use Volatile.Read/Volatile.Write",

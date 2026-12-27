@@ -249,11 +249,19 @@ class PreflightTests(unittest.TestCase):
             root = Path(tmp)
             repo, base = _init_repo(root)
             (repo / "src" / "Sample.cs").write_text(
-                "class Sample\n"
+                "public class Sample\n"
                 "{\n"
                 "    public volatile bool BadFlag;\n"
                 "    public static volatile int BadStatic;\n"
                 "    private volatile bool OkFlag;\n"
+                "    private sealed class View\n"
+                "    {\n"
+                "        public volatile bool OkNestedPrivate;\n"
+                "    }\n"
+                "    sealed class DefaultNested\n"
+                "    {\n"
+                "        public volatile bool OkNestedDefault;\n"
+                "    }\n"
                 "    static bool Disconnected(Exception ex) => false;\n"
                 "    void Use(Exception ex)\n"
                 "    {\n"
@@ -268,7 +276,7 @@ class PreflightTests(unittest.TestCase):
             vol_lines = sorted(f["line"] for f in findings if f["rule"] == "PUBLIC-VOLATILE")
             disc_lines = sorted(f["line"] for f in findings if f["rule"] == "DISCONNECTED-CALL")
             self.assertEqual(vol_lines, [3, 4])
-            self.assertEqual(disc_lines, [9])
+            self.assertEqual(disc_lines, [17])
 
     def test_draft_layer_mismatch_when_src_touched(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

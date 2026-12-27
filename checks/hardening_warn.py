@@ -78,7 +78,7 @@ def lock_bodies(lines):
             if opened and depth <= 0:
                 spans.append((i, j))
                 break
-            if not opened and j > i and lines[j].strip().endswith(";"):  # lock (x) single statement
+            if not opened and j >= i and lines[j].rstrip().endswith(";"):  # lock (x) single statement
                 spans.append((i, j))
                 break
     return spans
