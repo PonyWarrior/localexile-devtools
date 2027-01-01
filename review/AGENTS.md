@@ -13,12 +13,17 @@ Reusable prompt templates live under `review/prompts/`:
 - [`_hardening-pass.md`](prompts/_hardening-pass.md) — claim-free hardening pass (H1–H11) and domain probes.
 
 Use [`post-review.py`](post-review.py) to post or update GitHub PR reviews (or PR reply comments with
-`--comment`) from UTF-8 body files without BOM. It rejects replacement/control characters and accidental
-auto-links (for example `Item #1` instead of `item 1`), verifies the PR is open on the exact reviewed head SHA
-for reviews, and checks read-back parity.
+`--comment` / `--comment-id`) from UTF-8 body files without BOM. It rejects replacement/control characters,
+forbids `Non-blocking` headings everywhere and `Optional`/`Required`/`Follow-up`/`Adjacent`/`Blocking`
+headings in `APPROVE` reviews, checks cited `--repo-dir` C# paths, validates rendered HTML through GitHub's
+`POST /markdown` GFM preview gate ([`checks/reviews/gh_markdown_check.py`](../checks/reviews/gh_markdown_check.py))
+to catch accidental `#N` auto-links, verifies the PR is open on the exact reviewed head SHA for reviews, and
+checks read-back parity. For plain PR/issue comments or PR body edits, use
+[`checks/reviews/gh-comment.py`](../checks/reviews/gh-comment.py).
 
-Run [`checks/hardening_warn.py`](../checks/hardening_warn.py) and
-[`checks/reviews/preflight.py`](../checks/reviews/preflight.py) before dispatching reviewers; answer every
+Run [`checks/hardening_warn.py`](../checks/hardening_warn.py),
+[`checks/reviews/preflight.py`](../checks/reviews/preflight.py), and
+[`checks/check-procedures.py`](../checks/check-procedures.py) before dispatching reviewers; answer every
 `WARN` hit in the review's `## Hardening` section.
 
 ## Before every push, repeat adversarial review until a full round finds nothing to fix
@@ -212,7 +217,9 @@ Split reviews with findings into two explicit sections:
    this PR or defer to a tracking issue) before clearing `BLOCKED`.
 
 Do not append non-blocking note footers — every item is either a numbered Required/Adjacent finding or
-omitted. If any Required or Adjacent item is open, request changes explicitly and keep `BLOCKED`. Clearing
+omitted. If any Required or Adjacent item is open, request changes explicitly and keep `BLOCKED`.
+Never use `APPROVE` alongside `Optional`, `Adjacent`, `Required`, `Follow-up`, or `Blocking` finding
+sections (`post-review.py` enforces this). Clearing
 the block requires both fixing Required items and an explicit contributor decision on each Adjacent item
 (file tracking issues for deferred items and link them so they are not re-blocked).
 Reserve approval and any ready label for a verified head with passing checks, no conflicts, unresolved

@@ -3,7 +3,7 @@
 
 Usage:
   python checks/reviews/preflight.py --repo <path> --base <sha> [--head HEAD]
-      [--draft <pr-draft.md>] [--repo-kind core|lece|mods] [--warn-only] [--json]
+      [--draft <pr-draft.md>] [--repo-kind core|lece|mods|waypoint] [--warn-only] [--json]
 
 Exit codes:
   0  clean (or warnings-only when --warn-only is set)
@@ -58,6 +58,13 @@ PROJECT_COUNT_RE = re.compile(r"\b(\d+)\s+projects?\b", re.IGNORECASE)
 LAYER_INLINE_RE = re.compile(r"\blayer\s*:\s*module\b(?!\s*\+|\s*/)", re.IGNORECASE)
 LAYER_FRAMEWORK_RE = re.compile(r"\b(?:framework|src/)\b", re.IGNORECASE)
 LAYER_MODULE_RE = re.compile(r"\bmodule\b", re.IGNORECASE)
+LAYER_NAME_RE = re.compile(r"\b(?:framework|module|league|mod)\b", re.IGNORECASE)
+BACKTICK_PATH_RE = re.compile(
+    r"`([A-Za-z0-9_.\-/]+/[A-Za-z0-9_.\-]+\.(?:cs|cpp|hpp|h|c|py|ps1|sql|json))(?::\d+(?:-\d+)?)?`"
+)
+CHECKED_BOX_RE = re.compile(r"\[[xX]\]")
+BASE_COMMIT_RE = re.compile(r"\bbase\s+commit\b[^\n]*?\b[0-9a-f]{7,40}\b", re.IGNORECASE)
+HEAD_COMMIT_RE = re.compile(r"\bhead\s+commit\b[^\n]*?\b[0-9a-f]{7,40}\b", re.IGNORECASE)
 HEX_SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b", re.IGNORECASE)
 PRIOR_LABEL_RE = re.compile(r"\b(?:base|prior|previous|prev|superseded|before|old|original|from)\b", re.IGNORECASE)
 
@@ -72,6 +79,8 @@ DISCONNECTED_DECL_RE = re.compile(
     r"[\w<>\[\],.?]+\s+Disconnected\s*\("
 )
 PUBLIC_VOLATILE_RE = re.compile(r"\bpublic\s+(?:(?:static|readonly|new)\s+)*volatile\b")
+TEST_LINE_REF_RE = re.compile(r"\b[\w.-]+\.cs:\d+\b")
+MERGE_CONFLICT_PATH_RE = re.compile(r"^CONFLICT\s*\([^)]*\):\s*(?:Merge conflict in|.*?\bin\s+)(.+?)\s*$")
 TYPE_DECL_RE = re.compile(
     r"^\s*(?:(?P<vis>public|private|protected|internal|file)\s+|(?:static|sealed|abstract|partial|readonly|ref|unsafe|new)\s+)*"
     r"(?:class|struct|interface|record(?:\s+(?:class|struct))?)\s+[A-Za-z_]\w*"
@@ -278,6 +287,11 @@ def check_draft(
 
     text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
     lines = text.split("\n")
+    if len(text.strip()) > 120 and text.count("\n") < 3:
+        findings.append(finding(
+            name, 1, "error", "DRAFT-COLLAPSED-NEWLINES",
+            f"PR draft has {len(text.strip())} chars across {text.count(chr(10)) + 1} line(s) (newlines collapsed?)",
+        ))
     masked = _mask_markdown_code(text)
     masked_lines = masked.split("\n")
 
@@ -363,6 +377,59 @@ def check_draft(
                         f"draft declares 'Layer: Module' but diff touches src/ file(s) ({sample}); "
                         "use 'Framework + Module'",
                     ))
+
+    # Section-scoped checks: ## What changes / ## Layer backticked paths, ## Layer naming, and ## Checks hygiene.
+    changed_set = {p.replace("\\", "/") for p in changed_files}
+    section_lines: dict[str, list[tuple[int, str]]] = {}
+    cur_section: str | None = None
+    for line_no, line in enumerate(lines, 1):
+        if line_no in fenced:
+            continue
+        hm = re.match(r"^##\s+(.+?)\s*#*$", line.strip())
+        if hm:
+            cur_section = hm.group(1).strip().lower()
+            section_lines.setdefault(cur_section, [])
+            continue
+        if cur_section is not None:
+            section_lines[cur_section].append((line_no, line))
+
+    for sec in ("what changes", "layer"):
+        for line_no, line in section_lines.get(sec, ()):
+            for m in BACKTICK_PATH_RE.finditer(line):
+                cited = m.group(1).replace("\\", "/")
+                if cited in changed_set:
+                    continue
+                if sec == "layer" and changed_set:
+                    findings.append(finding(
+                        name, line_no, "error", "DRAFT-BAD-PATH",
+                        f"path '{cited}' in ## Layer is not in git diff --name-only",
+                    ))
+                elif sec == "what changes":
+                    exists = run_git(repo, ["cat-file", "-e", f"{head_sha}:{cited}"], check=False).returncode == 0
+                    if not exists:
+                        findings.append(finding(
+                            name, line_no, "error", "DRAFT-BAD-PATH",
+                            f"cited path '{cited}' in ## What changes does not exist in diff or repo at HEAD",
+                        ))
+
+    layer_entries = [(ln, txt) for ln, txt in section_lines.get("layer", ()) if txt.strip()]
+    if layer_entries and not any(LAYER_NAME_RE.search(txt) for _, txt in layer_entries):
+        findings.append(finding(
+            name, layer_entries[0][0], "error", "DRAFT-LAYER-LABEL",
+            "## Layer lists bare paths without naming the layer (Framework, Module, League, or Mod)",
+        ))
+
+    if "checks" in section_lines:
+        checks_lines = section_lines["checks"]
+        checks_text = "\n".join(txt for _, txt in checks_lines)
+        has_box = bool(CHECKED_BOX_RE.search(checks_text))
+        has_commits = bool(BASE_COMMIT_RE.search(checks_text) and HEAD_COMMIT_RE.search(checks_text))
+        if not has_box and not has_commits:
+            first_ln = checks_lines[0][0] if checks_lines else 1
+            findings.append(finding(
+                name, first_ln, "error", "DRAFT-CHECKS-EMPTY",
+                "## Checks has neither a checked box ([x]) nor filled Base commit / Head commit",
+            ))
 
     # Project count check for core.
     if repo_kind == "core":
@@ -518,9 +585,82 @@ def public_type_lines(cleaned_lines: list[str]) -> set[int]:
     return visible
 
 
+def _cs_comment_url_lines(full_lines: list[str]) -> set[int]:
+    """Return 1-based line numbers where a C# comment (// or /* ... */) contains an http(s) URL literal."""
+    text = "\n".join(full_lines)
+    hit_lines: set[int] = set()
+    for m in _CS_NOISE_RE.finditer(text):
+        tok = m.group(0)
+        if not tok.startswith(("//", "/*")):
+            continue
+        for um in URL_RE.finditer(tok):
+            line_no = text.count("\n", 0, m.start() + um.start()) + 1
+            hit_lines.add(line_no)
+    return hit_lines
+
+
+def check_merge_conflicts(repo: Path, head_sha: str) -> list[dict]:
+    """Read-only merge conflict check against origin/main when origin/main exists."""
+    if run_git(repo, ["rev-parse", "--verify", "origin/main^{commit}"], check=False).returncode != 0:
+        return []
+    res = run_git(repo, ["merge-tree", "--write-tree", "origin/main", head_sha], check=False)
+    if res.returncode == 0 or res.returncode != 1:
+        return []
+    findings: list[dict] = []
+    seen: set[str] = set()
+    for raw in res.stdout.splitlines():
+        m = MERGE_CONFLICT_PATH_RE.match(raw.strip())
+        if m:
+            cpath = m.group(1).strip()
+            if cpath not in seen:
+                seen.add(cpath)
+                findings.append(finding(
+                    cpath, 1, "error", "MERGE-CONFLICT",
+                    "merge conflict with origin/main (rebase before pushing)",
+                ))
+    if not findings:
+        findings.append(finding(
+            ".", 1, "error", "MERGE-CONFLICT",
+            "git merge-tree --write-tree origin/main HEAD reported merge conflicts",
+        ))
+    return findings
+
+
+def check_repo_kind_scripts(repo: Path, repo_kind: str | None) -> list[dict]:
+    """Run repo-specific deterministic check scripts when present."""
+    checks: list[tuple[Path, list[str], str]] = []
+    if repo_kind == "lece":
+        checks.append((repo / "scripts" / "generate-api-docs.py", ["--check"], "LECE-API-DOCS"))
+        checks.append((repo / "scripts" / "generate-address-table.py", ["--check"], "LECE-ADDRESS-TABLE"))
+    elif repo_kind == "waypoint":
+        checks.append((repo / "tools" / "missing-translations.py", [], "WAYPOINT-MISSING-TRANSLATIONS"))
+    findings: list[dict] = []
+    for script, extra_args, rule in checks:
+        if not script.is_file():
+            continue
+        res = subprocess.run(
+            [sys.executable, str(script), *extra_args],
+            cwd=str(repo),
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if res.returncode != 0:
+            detail = next(
+                (ln.strip() for ln in (res.stdout + "\n" + res.stderr).splitlines() if ln.strip()),
+                f"exited with code {res.returncode}",
+            )
+            rel = str(script.relative_to(repo)).replace("\\", "/")
+            findings.append(finding(rel, 1, "error", rule, detail[:200]))
+    return findings
+
+
 def check_cs_smells(
     added_by_file: dict[str, list[tuple[int, str]]],
     read_file,
+    repo_kind: str | None = None,
 ) -> list[dict]:
     findings: list[dict] = []
     for path, lines in added_by_file.items():
@@ -530,9 +670,22 @@ def check_cs_smells(
         full_lines = read_file(path)
         cleaned_full = strip_cs_noise_multiline(full_lines) if full_lines else None
         ext_visible_lines = public_type_lines(cleaned_full) if cleaned_full is not None else None
+        comment_url_lines = _cs_comment_url_lines(full_lines) if (repo_kind == "core" and full_lines) else set()
 
         # Line-level smells on added lines.
         for line_no, text in lines:
+            if line_no in comment_url_lines:
+                findings.append(finding(
+                    path, line_no, "error", "CS-COMMENT-URL",
+                    "URL literal in C# comment fails Docs scan (remove or avoid http(s):// in comments)",
+                ))
+            if is_test_path(path):
+                m_ref = TEST_LINE_REF_RE.search(text)
+                if m_ref:
+                    findings.append(finding(
+                        path, line_no, "warning", "TEST-HARDCODED-LINE-REF",
+                        f"hardcoded line reference '{m_ref.group(0)}' in test (cite symbol name instead)",
+                    ))
             code = strip_cs_noise(text)
             if not code.strip():
                 continue
@@ -551,10 +704,9 @@ def check_cs_smells(
             continue
 
         # Multi-line brace-aware scan for GameEvents. or await inside lock/Atomically/MutateRoster.
-        full_lines = read_file(path)
         if not full_lines:
             continue
-        clean_lines = strip_cs_noise_multiline(full_lines)
+        clean_lines = cleaned_full if cleaned_full is not None else strip_cs_noise_multiline(full_lines)
         reported_lock_hits: set[int] = set()
         for opener_idx, _col, end_idx in _find_guarded_block_ranges(clean_lines):
             if not any((ln + 1) in added_nos for ln in range(opener_idx, end_idx + 1)):
@@ -592,8 +744,10 @@ def run_preflight(
 
     findings: list[dict] = []
     findings.extend(check_git_diff_check(repo, base_sha, head_sha))
+    findings.extend(check_merge_conflicts(repo, head_sha))
     if repo_kind == "core":
         findings.extend(check_core_tests(repo, base_sha, head_sha))
+    findings.extend(check_repo_kind_scripts(repo, repo_kind))
     findings.extend(check_line_lengths(added_by_file, read_file))
     if draft is not None:
         changed_out = run_git(repo, ["diff", "--name-only", "--no-renames", f"{base_sha}..{head_sha}"]).stdout
@@ -601,7 +755,7 @@ def run_preflight(
         findings.extend(check_draft(
             draft, base_sha, head_sha, branch_shas, repo_kind, repo, changed_files=changed_files
         ))
-    findings.extend(check_cs_smells(added_by_file, read_file))
+    findings.extend(check_cs_smells(added_by_file, read_file, repo_kind=repo_kind))
     return findings
 
 
@@ -626,7 +780,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--base", required=True, help="Base commit/ref")
     ap.add_argument("--head", default="HEAD", help="Head commit/ref (default: HEAD)")
     ap.add_argument("--draft", help="Optional path to PR draft markdown file")
-    ap.add_argument("--repo-kind", choices=["core", "lece", "mods"], help="Repository kind for specialized checks")
+    ap.add_argument("--repo-kind", choices=["core", "lece", "mods", "waypoint"], help="Repository kind for specialized checks")
     ap.add_argument("--warn-only", action="store_true", help="Exit 0 when only warnings are found")
     ap.add_argument("--json", action="store_true", dest="as_json", help="Output findings as JSON")
     args = ap.parse_args(argv)

@@ -358,6 +358,141 @@ class PreflightTests(unittest.TestCase):
                 rc_warn = preflight.main(["--repo", str(repo), "--base", base, "--head", head, "--warn-only"])
             self.assertEqual(rc_warn, 0)
 
+    def test_draft_bad_path_bare_layer_and_empty_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, base = _init_repo(root)
+            (repo / "src" / "Sample.cs").write_text("class Sample { int z; }\n", encoding="utf-8", newline="\n")
+            head = _commit(repo, "feat: change sample")
+
+            draft = root / "bad_2783_style.md"
+            draft.write_text(
+                "## What changes\n"
+                "- Updated `Modules/Core/World/Atlas/MapInfluence.cs` and `src/Sample.cs`.\n\n"
+                "## Layer\n"
+                "- `src/Sample.cs`\n\n"
+                "## Issue\n"
+                "None\n\n"
+                "## Checks\n"
+                "- [ ] dotnet test\n\n"
+                "## For the reviewer\n"
+                "Check Sample.cs.\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            findings = preflight.run_preflight(repo, base, head, draft=draft, repo_kind="core")
+            rules = [f["rule"] for f in findings]
+            self.assertIn("DRAFT-BAD-PATH", rules)
+            self.assertIn("DRAFT-LAYER-LABEL", rules)
+            self.assertIn("DRAFT-CHECKS-EMPTY", rules)
+            self.assertEqual(preflight.compute_exit_code(findings, warn_only=True), 1)
+
+    def test_draft_collapsed_newlines_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, base = _init_repo(root)
+            (repo / "src" / "Sample.cs").write_text("class Sample { int n; }\n", encoding="utf-8", newline="\n")
+            head = _commit(repo, "feat: change")
+
+            draft = root / "collapsed.md"
+            draft.write_text(
+                "## What changes Updated Sample.cs across 3 projects. ## Layer Framework ## Issue None ## Checks [x] ok ## For the reviewer Check Sample.cs.",
+                encoding="utf-8",
+                newline="\n",
+            )
+            findings = preflight.run_preflight(repo, base, head, draft=draft, repo_kind="core")
+            self.assertTrue(any(f["rule"] == "DRAFT-COLLAPSED-NEWLINES" and f["severity"] == "error" for f in findings))
+
+    def test_cs_comment_url_flags_comment_not_string_in_core(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, base = _init_repo(root)
+            (repo / "src" / "Sample.cs").write_text(
+                "class Sample\n"
+                "{\n"
+                "    // Example: https://user:pass@host/path\n"
+                "    /* multi\n"
+                "       http://example.com/secret\n"
+                "    */\n"
+                '    const string Url = "https://safe.example.com/in-string";\n'
+                "}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            head = _commit(repo, "feat: comment url")
+
+            core_findings = preflight.run_preflight(repo, base, head, repo_kind="core")
+            url_lines = sorted(f["line"] for f in core_findings if f["rule"] == "CS-COMMENT-URL")
+            self.assertEqual(url_lines, [3, 5])
+
+            other_findings = preflight.run_preflight(repo, base, head, repo_kind="mods")
+            self.assertFalse(any(f["rule"] == "CS-COMMENT-URL" for f in other_findings))
+
+    def test_hardcoded_line_ref_in_test_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, base = _init_repo(root)
+            (repo / "tests").mkdir()
+            (repo / "tests" / "FooTests.cs").write_text(
+                "class FooTests\n"
+                "{\n"
+                "    // Mirrors IdolMod.cs:812 behavior\n"
+                "    // Symbol reference IdolMod.FormatStat is fine\n"
+                "}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            head = _commit(repo, "test: line ref")
+
+            findings = preflight.run_preflight(repo, base, head, repo_kind="mods")
+            refs = [(f["file"], f["line"], f["severity"]) for f in findings if f["rule"] == "TEST-HARDCODED-LINE-REF"]
+            self.assertEqual(refs, [("tests/FooTests.cs", 3, "warning")])
+
+    def test_merge_conflict_against_origin_main(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, base = _init_repo(root)
+            # Create divergent branch and origin/main ref touching the same line.
+            _git(repo, "checkout", "-b", "feature")
+            (repo / "src" / "Sample.cs").write_text("class Sample { int feature = 1; }\n", encoding="utf-8", newline="\n")
+            head = _commit(repo, "feat: feature side")
+
+            _git(repo, "checkout", base)
+            (repo / "src" / "Sample.cs").write_text("class Sample { int mainSide = 2; }\n", encoding="utf-8", newline="\n")
+            main_sha = _commit(repo, "feat: main side")
+            _git(repo, "update-ref", "refs/remotes/origin/main", main_sha)
+            _git(repo, "checkout", "feature")
+
+            findings = preflight.run_preflight(repo, base, head)
+            conflicts = [f for f in findings if f["rule"] == "MERGE-CONFLICT"]
+            self.assertTrue(conflicts)
+            self.assertEqual(conflicts[0]["severity"], "error")
+            self.assertEqual(conflicts[0]["file"], "src/Sample.cs")
+
+    def test_repo_kind_lece_and_waypoint_scripts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, base = _init_repo(root)
+            (repo / "scripts").mkdir()
+            (repo / "scripts" / "generate-api-docs.py").write_text(
+                "import sys\nprint('stale api docs')\nsys.exit(1)\n", encoding="utf-8", newline="\n"
+            )
+            (repo / "scripts" / "generate-address-table.py").write_text(
+                "import sys\nsys.exit(0)\n", encoding="utf-8", newline="\n"
+            )
+            (repo / "tools").mkdir()
+            (repo / "tools" / "missing-translations.py").write_text(
+                "import sys\nprint('2 missing keys')\nsys.exit(1)\n", encoding="utf-8", newline="\n"
+            )
+            head = _commit(repo, "chore: add mock check scripts")
+
+            lece_findings = preflight.run_preflight(repo, base, head, repo_kind="lece")
+            self.assertTrue(any(f["rule"] == "LECE-API-DOCS" for f in lece_findings))
+            self.assertFalse(any(f["rule"] == "LECE-ADDRESS-TABLE" for f in lece_findings))
+
+            wp_findings = preflight.run_preflight(repo, base, head, repo_kind="waypoint")
+            self.assertTrue(any(f["rule"] == "WAYPOINT-MISSING-TRANSLATIONS" for f in wp_findings))
+
 
 if __name__ == "__main__":
     unittest.main()
