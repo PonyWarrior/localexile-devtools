@@ -21,6 +21,22 @@ FLOAT_PARSE = re.compile(r"\b(float|double|decimal|Single|Double)\.(Try)?Parse\(
 NAN_COMPARE = re.compile(r"\b\w*(err|error|delta|diff|dist|tol|seconds|scale)\w*\s*[<>]=?\s*[\w.]+", re.I)
 LOG = re.compile(r"\b(Log|Logger|ServerLog|_log|log)\.(Info|Information|Debug|Warn|Warning|Write\w*)\(|Console\.Write")
 HOT_METHOD = re.compile(r"(Hit|Tick|Frame|Blast|Update|Damage|Projectile)", re.I)
+UNLOAD_METHOD = re.compile(r"^(Dispose|OnUnload|CleanupOnUnload)$")
+CTS_DISPOSE_METHOD = re.compile(r"^(Dispose|OnUnload|Unload|CleanupOnUnload|OnClosed|Closed|Cancel\w*)$")
+CTS_DISPOSE = re.compile(r"\b\w*cts\b\s*\??\.\s*Dispose\s*\(", re.I)
+CTS_USE = re.compile(r"\.(?:Token|IsCancellationRequested)\b|CreateLinkedTokenSource\s*\(")
+TRIM_END_SEP = re.compile(r"\.TrimEnd\s*\([^)]*(?:DirectorySeparatorChar|AltDirectorySeparatorChar|'\\\\'|'/')")
+IS_PATH_ROOTED = re.compile(r"\bPath\.IsPathRooted\s*\(")
+ALL_DIRECTORIES = re.compile(r"\bSearchOption\.AllDirectories\b")
+READ_ALL_BYTES = re.compile(r"\bFile\.ReadAll(?:Bytes|Text)(?:Async)?\s*\(")
+FILE_INFO_REF = re.compile(r"\bFileInfo\b")
+POSIX_OPEN = re.compile(r"(?:::)?\b(open|openat)\s*\(")
+POSIX_OPEN_FLAGS = re.compile(r"\bO_(?:NOFOLLOW|RDONLY|WRONLY|RDWR|CREAT)\b")
+SET_ENV_VAR = re.compile(r"\bEnvironment\.SetEnvironmentVariable\s*\(")
+SURROGATE_SLICE = re.compile(r"\[\s*\.\.\s*(?:Max\w*|\w*(?:Max|Limit|Cap)\w*)\s*\]")
+BARE_SEND_WORLD = re.compile(r"^\s*await\s+(?:[\w.]+\.)?(SendWorldRecord|SendWorldCreate|TrySendWorldRemoval)\s*\(")
+MONSTER_TABLE_TOUCH = re.compile(r"\.Monsters\b")
+UNLOAD_TASK_RUN = re.compile(r"\bTask\.Run\s*\(")
 METHOD_DECL = re.compile(r"^\s*(?:(?:public|private|protected|internal|static|async|override|virtual|sealed|unsafe)\s+)+"
                          r"[\w<>\[\],.? ]+?\s+(\w+)\s*\(")
 LOCK = re.compile(r"\block\s*\(")
@@ -99,7 +115,19 @@ def scan(files, read):
                 if SQL_SEMI_IN_STRING.search(text):
                     hit("H11", path, no, "';' inside a string literal (statement splitters cut there)", text)
             continue
-        if not CODE.search(path) or "/tests/" in f"/{path}" or path.startswith("tests/"):
+        if not CODE.search(path):
+            continue
+        is_test = "/tests/" in f"/{path}" or path.startswith("tests/")
+        if is_test:
+            if path.endswith(".cs"):
+                full = None
+                for no, text in added:
+                    code = text.split("//")[0]
+                    if SET_ENV_VAR.search(code):
+                        full = full if full is not None else read(path)
+                        if not any("[Collection(" in l for l in full):
+                            hit("H11", path, no, "Environment.SetEnvironmentVariable in test without [Collection(...)]: "
+                                "parallel xUnit tests will race", text)
             continue
         full = None
         native = not path.endswith(".cs")
@@ -133,11 +161,66 @@ def scan(files, read):
                     name = enclosing_method(full, min(no - 1, len(full) - 1)) if full else ""
                     if HOT_METHOD.search(name):
                         hit("H11", path, no, f"log line in per-event method {name}: gate it behind a trace flag", text)
+                if MONSTER_TABLE_TOUCH.search(code) and ".Defer(" not in code:
+                    full = full if full is not None else read(path)
+                    idx = min(no - 1, len(full) - 1) if full else -1
+                    name = enclosing_method(full, idx) if idx >= 0 else ""
+                    if UNLOAD_METHOD.match(name) and not any(".Defer(" in l for l in full[max(0, idx - 3):idx + 1]):
+                        hit("H8", path, no, f"off-frame .Monsters access in {name}: defer onto area.Defer(...) "
+                            "instead of mutating MonsterTable on ModHost._gate", text)
+                if UNLOAD_TASK_RUN.search(code) and not re.search(r"\bawait\b", code):
+                    full = full if full is not None else read(path)
+                    idx = min(no - 1, len(full) - 1) if full else -1
+                    name = enclosing_method(full, idx) if idx >= 0 else ""
+                    if UNLOAD_METHOD.match(name):
+                        hit("H3", path, no, f"fire-and-forget Task.Run in {name}: guard with per-instance generation "
+                            "token and observe/log non-output exceptions", text)
+                if CTS_DISPOSE.search(code):
+                    full = full if full is not None else read(path)
+                    idx = min(no - 1, len(full) - 1) if full else -1
+                    name = enclosing_method(full, idx) if idx >= 0 else ""
+                    if CTS_DISPOSE_METHOD.match(name) and any(CTS_USE.search(l) for l in full):
+                        hit("H3", path, no, f"CTS.Dispose() in {name} races in-flight .Token/CreateLinkedTokenSource "
+                            "(ObjectDisposedException); defer disposal past async uses", text)
+                if TRIM_END_SEP.search(code):
+                    hit("H10", path, no, "TrimEnd on directory separators turns drive root 'C:\\\\' into 'C:'; "
+                        "use Path.TrimEndingDirectorySeparator", text)
+                if IS_PATH_ROOTED.search(code):
+                    hit("H10", path, no, "Path.IsPathRooted accepts drive-relative paths ('\\\\foo', 'C:bar'); "
+                        "use Path.IsPathFullyQualified", text)
+                if ALL_DIRECTORIES.search(code):
+                    hit("H2", path, no, "SearchOption.AllDirectories follows symlinked subdirs; use "
+                        "FileSystemEnumerable skipping ReparsePoint", text)
+                if READ_ALL_BYTES.search(code):
+                    full = full if full is not None else read(path)
+                    idx = min(no - 1, len(full) - 1) if full else -1
+                    if idx >= 0:
+                        win = "\n".join(full[max(0, idx - 15):idx + 1])
+                        if FILE_INFO_REF.search(win) and ".Length" in win:
+                            hit("H2", path, no, "FileInfo.Length followed by File.ReadAll* is a size-check TOCTOU; "
+                                "use a single bounded FileStream read", text)
+                if SURROGATE_SLICE.search(code):
+                    full = full if full is not None else read(path)
+                    idx = min(no - 1, len(full) - 1) if full else -1
+                    win = full[max(0, idx - 15):idx + 15] if idx >= 0 else []
+                    if not any("IsHighSurrogate" in l for l in win):
+                        hit("H1", path, no, "string range slice [..Max*] can split a UTF-16 surrogate pair; "
+                            "check char.IsHighSurrogate before slicing", text)
+                if BARE_SEND_WORLD.search(code):
+                    hit("H5", path, no, "bare awaited SendWorldRecord/SendWorldCreate/TrySendWorldRemoval ignores "
+                        "bool admission result; check return value", text)
             else:
                 if WIN32_NATIVE.search(code):
                     full = full if full is not None else read(path)
                     if not any(WIN32_GUARD.search(l) for l in full):
                         hit("H10", path, no, "Win32-only API in a file with no _WIN32 guard (Linux build)", text)
+                if POSIX_OPEN.search(code) and not re.search(r"(?:\.|->)\s*open\s*\(", code):
+                    full = full if full is not None else read(path)
+                    idx = min(no - 1, len(full) - 1) if full else -1
+                    win = "\n".join(full[idx:min(len(full), idx + 3)]) if idx >= 0 else code
+                    if POSIX_OPEN_FLAGS.search(win) and "O_NONBLOCK" not in win:
+                        hit("H10", path, no, "POSIX open/openat without O_NONBLOCK blocks indefinitely on a FIFO "
+                            "before fstat(!S_ISREG)", text)
         if not native:
             full = full if full is not None else read(path)
             added_nos = {no for no, _ in added}

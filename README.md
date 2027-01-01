@@ -308,8 +308,9 @@ checks before fixing.
 ### Mechanical preflight (`checks/reviews/preflight.py`)
 
 Runs mechanical diff and PR-draft checks before LLM review or push (line length `>120`, banned patterns,
-SHA/project-count accuracy, `#N` auto-link guards, and `DRAFT-LAYER-MISMATCH` when `src/` is touched
-with a `Module`-only layer declaration).
+SHA/project-count accuracy, `#N` auto-link guards, `DRAFT-COLLAPSED-NEWLINES`, `DRAFT-BAD-PATH`,
+`DRAFT-LAYER-LABEL`, `DRAFT-CHECKS-EMPTY`, `DRAFT-LAYER-MISMATCH`, `CS-COMMENT-URL`, `TEST-HARDCODED-LINE-REF`,
+`MERGE-CONFLICT`, and optional `core`/`lece`/`mods`/`waypoint` repo-kind checks).
 
 ```powershell
 python checks/reviews/preflight.py --repo <checkout-path> --base origin/main --head HEAD --draft pr-draft.md --repo-kind core
@@ -318,18 +319,23 @@ python checks/reviews/preflight.py --repo <checkout-path> --base origin/main --w
 
 ### Hardening diff warnings (`checks/hardening_warn.py`)
 
-Heuristic H1–H11 scanner for added diff lines (including `ExecutionContext.SuppressFlow()` leaks via
-the `SUPPRESS_FLOW` guard).
+Heuristic H1–H11 scanner for added diff lines (including `ExecutionContext.SuppressFlow()`, off-frame
+`.Monsters`/`Task.Run` in unload, `CTS.Dispose()`, `SearchOption.AllDirectories`, `FileInfo.Length` TOCTOU,
+`TrimEnd` separator / `Path.IsPathRooted`, POSIX `open`/`openat` without `O_NONBLOCK`, surrogate slicing,
+bare `SendWorld*`, and test `SetEnvironmentVariable` without `[Collection(...)]`).
 
 ```powershell
 python checks/hardening_warn.py --repo <checkout-path> --base origin/main --head HEAD
 python checks/hardening_warn.py --self-test
 ```
 
-### Posting reviews and comments (`review/post-review.py`)
+### Posting reviews and comments (`review/post-review.py` & `checks/reviews/gh-comment.py`)
 
-Posts UTF-8 no-BOM GitHub PR reviews or issue comments via `gh`, rejects unintended `#N` auto-links
-(`--allow-item-hashes` to override), and reads back the posted body to verify integrity.
+Posts UTF-8 no-BOM GitHub PR reviews, issue comments, or PR bodies via `gh`, enforces the strict 2-bucket
+rule (no `Non-blocking` headings; no `Optional`/`Required`/`Follow-up`/`Adjacent` headings in `APPROVE`
+reviews), runs GitHub's `POST /markdown` GFM preview gate (`checks/reviews/gh_markdown_check.py`) to catch
+accidental `#N` auto-links (`--allow-issue-link` to override), optionally checks cited C# paths
+(`--repo-dir`), and reads back the posted body to verify integrity.
 
 ```powershell
 # Submit a new PR review
@@ -338,8 +344,21 @@ python review/post-review.py --repo LocalExile/LocalExile --pr 1234 --event REQU
 # Update an existing review body
 python review/post-review.py --repo LocalExile/LocalExile --pr 1234 --review-id <review-id> --body-file review.md
 
-# Post a PR/issue comment
+# Post a PR/issue comment (or update with --comment-id)
 python review/post-review.py --repo LocalExile/LocalExile --pr 1234 --comment --body-file reply.md
+
+# Validate markdown with GitHub POST /markdown before posting via gh
+python checks/reviews/gh-comment.py --repo LocalExile/LocalExile --number 1234 --target pr-comment --body-file reply.md --preview-only
+```
+
+### Procedure size budgets (`checks/check-procedures.py`)
+
+Verifies that `AGENTS.md`, `review/AGENTS.md`, and `review/prompts/*.md` stay within byte budgets and
+without excessively long lines (`<= 1,400` chars). Supports `--hardlink A B` to check hardlink integrity.
+
+```powershell
+python checks/check-procedures.py
+python checks/check-procedures.py --self-test
 ```
 
 ## RE symbol ledger
@@ -365,8 +384,11 @@ These checks run without starting a game. Enter your Core path when prompted.
 | Check Core client-control compatibility with LECE 1.6.0 hooks | `node robot/test_client_control.cjs (Read-Host "Core checkout")` |
 | Test crash dialog detection using temporary Windows dialogs | `python robot/selftest_exception.py` |
 | Test LiveSession, MatrixRunner, Robot Bridge client, and trace_slice offline | `python -m unittest discover -s robot/tests -p "test_*.py" -v` |
-| Test review preflight checks offline | `python -m unittest discover -s checks/reviews -p "test_*.py" -v` |
-| Test hardening diff scanner self-check | `python checks/hardening_warn.py --self-test` |
+| Test review preflight and GitHub markdown checks offline | `python -m unittest discover -s checks/reviews -p "test_*.py" -v` |
+| Test hardening diff scanner self-check and unit tests | `python checks/hardening_warn.py --self-test` and `python -m unittest checks/test_hardening_warn.py -v` |
+| Test review poster validation self-test | `python review/post-review.py --self-test` |
+| Test procedure budget guard | `python checks/check-procedures.py --self-test` and `python checks/check-procedures.py` |
+| Test junction-safe worktree removal guards | `powershell -File worktree/test-remove.ps1` |
 | Test declarative hand-check runner offline | `python -m unittest discover -s checks/hand -p "test_*.py" -v` |
 | Test RE symbol ledger verifier offline | `python -m unittest discover -s re -p "test_*.py" -v` |
 | Run CoreHarnessKit self-tests | `dotnet run -c Release -nodeReuse:false --project checks/core-harness/CoreHarnessKit.SelfTests/CoreHarnessKit.SelfTests.csproj -p:CoreRepoRoot=(Read-Host "Core checkout")` |
